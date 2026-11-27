@@ -182,7 +182,8 @@ struct GitHubChecker: UpdateChecker {
             releaseNotes: release.body?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             releaseNotesURL: release.htmlURL,
             downloadURL: asset?.downloadURL,
-            action: action
+            action: action,
+            downloadSize: (installable ?? asset)?.size
         )
     }
 }
@@ -191,9 +192,10 @@ struct GitHubRelease: Decodable, Sendable {
     struct Asset: Decodable, Sendable {
         let name: String
         let downloadURL: URL
+        var size: Int64? = nil
 
         enum CodingKeys: String, CodingKey {
-            case name
+            case name, size
             case downloadURL = "browser_download_url"
         }
     }

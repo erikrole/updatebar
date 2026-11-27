@@ -12,7 +12,7 @@ struct RefreshSettingsView: View {
     var body: some View {
         Form {
             Section {
-                FamilyHeader(title: "Refresh", subtitle: "App and tool updates")
+                FamilyHeader(title: "Refresh", subtitle: "Version \(Self.appVersion) · App and tool updates")
             }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(
@@ -20,7 +20,13 @@ struct RefreshSettingsView: View {
                     set: { launchAtLogin.setEnabled($0) }
                 ))
                 if let error = launchAtLogin.errorMessage {
-                    Text(error).font(.caption).foregroundStyle(.secondary)
+                    Label {
+                        Text(error)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
                 if launchAtLogin.requiresApproval {
                     Button("Open Login Items Settings…") {
@@ -35,6 +41,20 @@ struct RefreshSettingsView: View {
                     Text("6 hours").tag(6)
                     Text("12 hours").tag(12)
                     Text("Day").tag(24)
+                }
+                LabeledContent {
+                    Button(store.isChecking ? "Checking…" : "Check Now") {
+                        Task { await store.checkNow() }
+                    }
+                    .disabled(store.isChecking)
+                } label: {
+                    if let lastChecked = store.lastChecked {
+                        TimelineView(.periodic(from: .now, by: 60)) { _ in
+                            Text("Last checked \(lastChecked.formatted(.relative(presentation: .named)))")
+                        }
+                    } else {
+                        Text("Not checked yet")
+                    }
                 }
             }
 
@@ -58,7 +78,7 @@ struct RefreshSettingsView: View {
             } header: {
                 Text("Beta updates")
             } footer: {
-                Text("Apps listed here publish betas through Sparkle. Turn one on to be offered its betas as well as stable releases.")
+                Text("Apps listed here publish betas through their own update feed. Turn one on to be offered its betas as well as stable releases.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -97,6 +117,12 @@ struct RefreshSettingsView: View {
                         }
                     }
                 }
+                if !store.snoozedUntil.isEmpty {
+                    Button("Show \(store.snoozedUntil.count) snoozed app\(store.snoozedUntil.count == 1 ? "" : "s") again") {
+                        store.clearSnoozes()
+                    }
+                    .buttonStyle(.link)
+                }
                 if !store.skippedVersions.isEmpty {
                     Button("Show \(store.skippedVersions.count) skipped versions again") {
                         store.clearSkippedVersions()
@@ -118,6 +144,13 @@ struct RefreshSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             launchAtLogin.refresh()
         }
+    }
+
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        guard let build = info?["CFBundleVersion"] as? String, build != short else { return short }
+        return "\(short) (\(build))"
     }
 
     private var managedApps: [InstalledApp] {

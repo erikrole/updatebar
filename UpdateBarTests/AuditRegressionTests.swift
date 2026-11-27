@@ -358,7 +358,25 @@ final class StoreRegressionTests: XCTestCase {
         await gate.open()
         await fulfillment(of: [refreshed], timeout: 2)
         XCTAssertEqual(store.actionMessages[package.id], PKGInstaller.openedNotice)
-        XCTAssertEqual(store.banner?.text, "Opened in Installer. Finish the installation there, then check again.")
+        XCTAssertEqual(store.banner?.text, PKGInstaller.openedNotice)
+        XCTAssertFalse(store.failedActions.contains(package.id))
+        XCTAssertTrue(store.openedPackages.contains(package.id))
+        // A second click must not download and open another package.
+        store.perform(package)
+        XCTAssertEqual(installs.value, 1)
+
+        // Installer quitting triggers a fresh check and clears the opened state.
+        let rechecked = expectation(description: "rechecked after Installer quit")
+        let before = checks.value
+        Task { @MainActor in
+            while checks.value == before { await Task.yield() }
+            rechecked.fulfill()
+        }
+        store.applicationDidQuit("com.apple.unrelated")
+        XCTAssertTrue(store.openedPackages.contains(package.id))
+        store.applicationDidQuit(UpdateStore.installerBundleID)
+        XCTAssertTrue(store.openedPackages.isEmpty)
+        await fulfillment(of: [rechecked], timeout: 2)
     }
 
     func testCheckingBlocksInstallEntryPoints() async {
@@ -458,6 +476,12 @@ final class StoreRegressionTests: XCTestCase {
         store.updateAllInPlace()
         await fulfillment(of: [secondStarted], timeout: 2)
         XCTAssertEqual(store.runningActions, ["test.App", "test.Second"])
+        XCTAssertEqual(store.activeAppID, "test.Second")
+        XCTAssertEqual(store.appBatch, UpdateStore.BatchProgress(done: 1, total: 2))
+        XCTAssertEqual(store.statusSummary, "Updating 2 of 2…")
+        // Rows in a running batch cannot be skipped or ignored out from under it.
+        store.skip(store.rows.first { $0.id == "test.Second" }!)
+        XCTAssertTrue(store.rows.contains { $0.id == "test.Second" })
         store.updateAllInPlace()
         store.upgradeAllTools()
         XCTAssertEqual(installs.value, 2)
@@ -533,8 +557,61 @@ final class StoreRegressionTests: XCTestCase {
         XCTAssertEqual(installs.value, 2)
         XCTAssertEqual(store.banner, UpdateStore.Banner(text: "Updated 1 of 2. App still needs an update", isWarning: true))
         XCTAssertEqual(store.actionMessages["test.App"], "needs a password")
+        XCTAssertTrue(store.failedActions.contains("test.App"))
         XCTAssertNil(store.actionMessages["test.Second"])
+        XCTAssertEqual(store.recentInstalls.map(\.name), ["Second"])
+        XCTAssertNil(store.appBatch)
         XCTAssertTrue(store.canInstallUpdates)
+    }
+
+    func testSnoozeHidesRowForAWeekAndPersists() async throws {
+        let defaults = preferences(), result = snapshot()
+        let store = UpdateStore(defaults: defaults, collect: { _, _, _ in result })
+        await store.checkNow(notify: false)
+        let row = try XCTUnwrap(store.rows.first)
+        store.snooze(row)
+        XCTAssertTrue(store.rows.isEmpty)
+        let reloaded = UpdateStore(defaults: defaults, collect: { _, _, _ in result })
+        await reloaded.checkNow(notify: false)
+        XCTAssertTrue(reloaded.rows.isEmpty)
+        reloaded.clearSnoozes()
+        XCTAssertEqual(reloaded.rows.map(\.id), ["test.App"])
+        let later = UpdateResolver.resolve(apps: result.apps, result: result.result, ignoredApps: [], skippedVersions: [:],
+                                           snoozedUntil: ["test.App": Date()], now: Date().addingTimeInterval(1))
+        XCTAssertEqual(later.map(\.id), ["test.App"])
+    }
+
+    func testSuccessBannerClearsItselfButWarningsStay() async throws {
+        let store = UpdateStore(defaults: preferences(), collect: { _, _, _ in .init() })
+        store.bannerLifetime = .milliseconds(20)
+        store.showBanner("Done", isWarning: false)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(store.banner)
+        store.showBanner("Broken", isWarning: true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(store.banner?.text, "Broken")
+    }
+
+    func testCheckIfStaleOnlyRefreshesOldResults() async {
+        let checks = Counter()
+        let store = UpdateStore(defaults: preferences(), collect: { _, _, _ in _ = checks.increment(); return .init() })
+        await store.checkNow(notify: false)
+        store.checkIfStale(now: Date())
+        await store.checkTask?.value
+        XCTAssertEqual(checks.value, 1)
+        store.checkIfStale(now: Date().addingTimeInterval(16 * 60))
+        await Task.yield()
+        await store.checkTask?.value
+        XCTAssertEqual(checks.value, 2)
+    }
+
+    func testSummaryCountsFailuresAlongsideUpdates() async {
+        var value = snapshot()
+        value.result.failures = [.init(source: .github, subject: "Other", message: "Rate limited")]
+        let result = value
+        let store = UpdateStore(defaults: preferences(), collect: { _, _, _ in result })
+        await store.checkNow(notify: false)
+        XCTAssertEqual(store.statusSummary, "2 updates available · 1 couldn’t be checked")
     }
 
     func testPartialToolUpgradeWarnsWithoutASuccessBanner() async {

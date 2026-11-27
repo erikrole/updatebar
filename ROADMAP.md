@@ -1,5 +1,9 @@
 # Refresh roadmap
 
+- November 27 UI and UX pass (unreleased): the audit's high, medium and low findings plus ten small features; see `CHANGELOG.md`. Verified by the test suite (112 executed, 5 opt-in live tests skipped, 0 failures) and a read-only `--report`. Not yet inspected visually: the content-sized popover resize, right-click menu, notification actions, and Increase Contrast. Live launch via `./script/build_and_run.sh --verify` succeeded (debug build running, no startup crash).
+  Deliberately not done from the audit: a failed-check menu bar icon (routine GitHub rate limits would keep it lit); queueing an Update click made during a check (the suite asserts checks block installs, and check-on-open takes about 4 s); large-text accommodation; renaming tools' Homebrew "Upgrade" and the "Sparkle" source label; the remaining 2 pt spacings; Settings' login-toggle snap-back and per-render status read.
+  Still to click through: first open doesn't flash tall then shrink, a second icon click closes the popover, row expand resizes smoothly, right-click > Settings on a fresh launch, notification click and its Update button, Increase Contrast.
+
 - October 28 interface pass: **0.1.5 (8)** is installed locally with the shared family UI. A shared identity/status header, consistent flat rows and footer, clearer empty/failure states, and Reduced Motion-aware progress. Settings now opens in a native SwiftUI Settings window with the same store and login controller. [Verification](docs/verification-2026-10-28-family-ui.md). No public binary release was published.
 
 - October 28: adopted **Refresh** as the display name, with the shared [Mac utility design language](docs/brand/FAMILY.md). Existing technical identities and update feeds remain compatible. The signed renamed build is now installed locally. Source validation, installation checks and distribution boundaries: [rename verification](docs/verification-2026-10-28-naming.md).

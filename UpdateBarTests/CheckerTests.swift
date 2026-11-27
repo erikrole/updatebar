@@ -636,3 +636,28 @@ final class ScannerTests: XCTestCase {
         XCTAssertThrowsError(try DMGInstaller.validateExtractedContents(in: root))
     }
 }
+
+final class PresentationTests: XCTestCase {
+    func testReleaseNotesDropMarkdownHeadingsAndBullets() {
+        let notes = "## What's Changed\n- Fixed **crash**\n  * nested item\nPlain line"
+        XCTAssertEqual(ReleaseNotesFormatter.cleaned(notes), "**What's Changed**\n• Fixed **crash**\n  • nested item\nPlain line")
+        let rendered = String(ReleaseNotesFormatter.attributed(notes).characters)
+        XCTAssertFalse(rendered.contains("#"))
+        XCTAssertFalse(rendered.contains("**"))
+        XCTAssertTrue(rendered.contains("What's Changed"))
+    }
+
+    func testLongNotesOfferShowMore() {
+        XCTAssertFalse(ReleaseNotesFormatter.isLong("one\ntwo", previewLines: 8))
+        XCTAssertTrue(ReleaseNotesFormatter.isLong(Array(repeating: "line", count: 9).joined(separator: "\n"), previewLines: 8))
+    }
+
+    func testAppcastEnclosureLengthBecomesDownloadSize() {
+        let xml = """
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+        <enclosure url="https://example.com/a.zip" sparkle:version="20" length="1048576" />
+        </item></channel></rss>
+        """
+        XCTAssertEqual(AppcastParser.parse(Data(xml.utf8)).first?.downloadSize, 1_048_576)
+    }
+}

@@ -14,7 +14,7 @@ enum ToolUpgradeActions {
 
     private static func upgrade(names: [String], actionID: String, store: UpdateStore) {
         guard !names.isEmpty, store.canInstallUpdates, !store.isChecking else { return }
-        store.actionMessages[actionID] = nil
+        store.setProgress(nil, for: actionID)
         store.banner = nil
         store.runningActions.insert(actionID)
         store.toolRun = BrewRunProgress(names: names)
@@ -45,17 +45,12 @@ enum ToolUpgradeActions {
             switch outcome {
             case .success:
                 let notice = names.count == 1 ? "Upgraded \(names[0])" : "Upgraded \(names.count) tools"
-                let shown = UpdateStore.Banner(text: notice, isWarning: false)
-                store.banner = shown
+                store.showBanner(notice, isWarning: false)
                 UpdateNotifier.clearDeliveredNotifications()
-                Task {
-                    try? await Task.sleep(for: .seconds(30))
-                    if store.banner == shown { store.banner = nil }
-                }
             case let .failure(message):
                 store.toolRun?.markUnfinishedFailed()
                 let finished = store.toolRun?.finished ?? 0
-                store.actionMessages[actionID] = message
+                store.setFailure(message, for: actionID)
                 let text: String
                 if finished == 0 {
                     text = names.count == 1 ? "Couldn't upgrade \(names[0])" : "Couldn't upgrade those tools"
@@ -64,7 +59,7 @@ enum ToolUpgradeActions {
                 } else {
                     text = "Brew stopped after upgrading \(finished)"
                 }
-                store.banner = UpdateStore.Banner(text: text, isWarning: true)
+                store.showBanner(text, isWarning: true)
             }
             if store.toolRunID == runID { store.toolRunID = nil }
             store.runningActions.remove(actionID)

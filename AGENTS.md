@@ -31,7 +31,9 @@ Own-app GitHub releases with a `.dmg` (preferred) or app `.zip` asset (AppUpdate
 quit, swap with backup, relaunch). Casks for apps Homebrew doesn't own (e.g. Claude) with a .dmg/.zip download install in place the same way, verified against the
 installed app's own Team ID (`archiveInstall`); .pkg casks (`pkgInstall`) download over https into `~/Library/Caches/UpdateBar/pkg`, verify `pkgutil --check-signature` (Developer ID
 Installer, same Team ID) and Gatekeeper, then open the package in Apple's Installer, which asks for the password itself (UpdateBar never
-elevates); packages older than seven days are swept at launch only when Apple’s Installer is not running. Browsers with an update page keep "Open"/a link.
+elevates); the row then shows "Opened in Installer" and UpdateStore re-checks when `com.apple.installer` quits. Packages older than seven days are swept at launch only when Apple’s Installer is not running. Browsers with an update page and other self-updating apps show "Open" (`.launchApp`) and re-check when that app quits.
+
+Popover layout constants live in `PopoverMetrics` (`UpdateBarView.swift`); the hosting controller sizes the popover from content (`.preferredContentSize`). Row message colour comes from `failedActions`: use `setProgress`/`setFailure`, not `actionMessages` directly. Notifications ask permission at first send, alerts only.
 
 Tests must use isolated defaults and fixture network responses. Never invoke
 `--install`, Homebrew upgrades, or real Sparkle installs merely to test the app.

@@ -7,6 +7,8 @@ import Observation
 enum SelfUpdate {
     @Observable final class MenuState {
         var title = "Check for Refresh Updates…"
+        /// Mirrors `SelfUpdate.isPreparing` so SwiftUI redraws when it changes.
+        var isPreparing = false
     }
 
     static let menuState = MenuState()
@@ -21,6 +23,8 @@ enum SelfUpdate {
         updater.onStateChange = { _ in
             let next = updater.menuTitle ?? "Check for Refresh Updates…"
             if menuState.title != next { menuState.title = next }
+            let preparing = isPreparing
+            if menuState.isPreparing != preparing { menuState.isPreparing = preparing }
         }
         return updater
     }()

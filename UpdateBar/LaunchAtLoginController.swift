@@ -19,7 +19,7 @@ final class LaunchAtLoginController {
             storedPreference: storedPreference,
             serviceStatus: status
         ) else {
-            errorMessage = "Launch at Login is unavailable."
+            errorMessage = "Open at login is unavailable."
             return
         }
         if storedPreference == nil {

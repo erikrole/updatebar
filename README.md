@@ -46,10 +46,15 @@ is used.
   in-place update one after another, including my own apps' signed DMG or ZIP releases. Chrome, Edge, Brave, and Vivaldi open their
   own update page; other self-updating apps are launched.
 - Signed package updates show “Install…” and open Apple’s Installer after verification.
-  Finish there, then check again. These interactive packages are excluded from Update all.
-- Release notes and options have an explicit keyboard-accessible button. Command-R
-  checks again, and failure details can be selected and copied. Normal Quit waits
-  until an active update finishes.
+  The row then shows “Opened in Installer”, and Refresh checks again when Installer
+  closes. These interactive packages are excluded from Update all. Apps Refresh opens
+  to update themselves are re-checked when they quit.
+- Each row's chevron opens release notes and options (Skip this version, Remind me in
+  a week, Ignore app). Command-R checks again, failure details can be copied, and
+  right-clicking the menu bar icon offers Check Now, Update All, Settings and Quit.
+  Normal Quit waits until an active update finishes.
+- Notifications ask for permission with the first update they announce. Clicking one
+  opens the popover; a single in-place update offers an Update button.
 
 A failed update stays on that row and does not cancel the rest of Update all.
 A Homebrew run that stops midway keeps what it already upgraded and says how

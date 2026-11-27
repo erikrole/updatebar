@@ -129,7 +129,7 @@ struct BrewRunProgress: Equatable, Sendable {
 
     var summary: String {
         guard let current else {
-            return finished == total ? "Finishing up…" : "Starting brew…"
+            return finished == total ? "Finishing up…" : "Starting Homebrew…"
         }
         return "\(current.stage.label) \(current.name) · \(finished) of \(total) done"
     }
