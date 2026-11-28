@@ -35,7 +35,7 @@ elevates); the row then shows "Opened in Installer" and UpdateStore re-checks wh
 
 Popover layout constants live in `PopoverMetrics` (`UpdateBarView.swift`); the hosting controller sizes the popover from content (`.preferredContentSize`). Row message colour comes from `failedActions`: use `setProgress`/`setFailure`, not `actionMessages` directly. Notifications ask permission at first send, alerts only.
 
-Tests must use isolated defaults and fixture network responses. Never invoke
+Tests must use isolated defaults (`makeTestDefaults(_:)` / `TestDefaults.domain(_:)` in `TestDefaults.swift`, never a bare `suiteName:` in `~/Library/Preferences`) and fixture network responses. Never invoke
 `--install`, Homebrew upgrades, or real Sparkle installs merely to test the app.
 Do not commit cached indexes, application inventories, live reports, generated
 builds, signing material, or personal defaults. Build/report proof is separate

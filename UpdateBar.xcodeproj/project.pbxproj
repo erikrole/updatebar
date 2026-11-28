@@ -37,6 +37,7 @@
 		BDFB87614A9B9A5EAE25EFEE /* AuditRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A557F21BFBD77F3336ECAA /* AuditRegressionTests.swift */; };
 		C4FBEE19D1F5D16ADE60CBFF /* AppUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = 2C65F688FA32C14F228BAB81 /* AppUpdater */; };
 		D7FB5B02346D5AA88FC3E556 /* SparkleInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F08557CC0A48FFA69C5E67 /* SparkleInstaller.swift */; };
+		DEAD3D3BEB9DD4EDEBD60CF8 /* TestDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1785298723132EBC28E5F8C2 /* TestDefaults.swift */; };
 		E09CCAC4696D948B2B51ABE5 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = DB8225BE54B9D3C33C3FAFC8 /* Sparkle */; };
 		E2A5852F2016B67F7F1EB3B3 /* IndexCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA38C0307FF8C255BD33091 /* IndexCache.swift */; };
 		E4323703FF706CAF2AA431B8 /* HomebrewChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0E409103E781AFF9B31C3F /* HomebrewChecker.swift */; };
@@ -59,6 +60,7 @@
 		00B3EC4EAA9A01CE1CD994A9 /* AppStoreChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreChecker.swift; sourceTree = "<group>"; };
 		065EAA53ACB8DB4F3B9F1286 /* ToolUpgradeActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolUpgradeActions.swift; sourceTree = "<group>"; };
 		0B8AACD36FFE219F74234407 /* DMGInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMGInstaller.swift; sourceTree = "<group>"; };
+		1785298723132EBC28E5F8C2 /* TestDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestDefaults.swift; sourceTree = "<group>"; };
 		17F08557CC0A48FFA69C5E67 /* SparkleInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleInstaller.swift; sourceTree = "<group>"; };
 		1CDF14A00E54CBF62853A52C /* SparkleChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleChecker.swift; sourceTree = "<group>"; };
 		204CA6316A3FA202873EC64F /* UpdateBar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = UpdateBar.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -157,6 +159,7 @@
 				64A96FB79FC2626CFE5783B8 /* BrewProgressTests.swift */,
 				2263EA0DD4F1E26D1047BF59 /* CheckerTests.swift */,
 				B12725A5806047291F2D99DE /* DMGInstallerLiveTests.swift */,
+				1785298723132EBC28E5F8C2 /* TestDefaults.swift */,
 				DC283181845BE799B947F3CF /* VersionComparatorTests.swift */,
 			);
 			path = UpdateBarTests;
@@ -262,7 +265,7 @@
 			mainGroup = 8A3D962A15BD37B62C295FD6;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				85AFFB61D8177A8200E42447 /* XCRemoteSwiftPackageReference "AppUpdater" */,
+				62A0B27AC273EE6876B52032 /* XCRemoteSwiftPackageReference "app-updater" */,
 				788D99A1BD9A08C06A1E723E /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -296,6 +299,7 @@
 				45C7C2928EEAF34541769588 /* BrewProgressTests.swift in Sources */,
 				5269B7A5C5ADEF9370E4BD1D /* CheckerTests.swift in Sources */,
 				426EBB6FE833884CCD3C5805 /* DMGInstallerLiveTests.swift in Sources */,
+				DEAD3D3BEB9DD4EDEBD60CF8 /* TestDefaults.swift in Sources */,
 				F91A72F5E9BA11B33F53F0D7 /* VersionComparatorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -588,6 +592,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		62A0B27AC273EE6876B52032 /* XCRemoteSwiftPackageReference "app-updater" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/erikrole/app-updater.git";
+			requirement = {
+				kind = revision;
+				revision = e40e410da1362a5fd4b88f5b479b34af9c530d5b;
+			};
+		};
 		788D99A1BD9A08C06A1E723E /* XCRemoteSwiftPackageReference "Sparkle" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
@@ -596,20 +608,12 @@
 				version = 2.10.0;
 			};
 		};
-		85AFFB61D8177A8200E42447 /* XCRemoteSwiftPackageReference "AppUpdater" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/erikrole/app-updater.git";
-			requirement = {
-				kind = revision;
-				revision = e40e410da1362a5fd4b88f5b479b34af9c530d5b;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		2C65F688FA32C14F228BAB81 /* AppUpdater */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 85AFFB61D8177A8200E42447 /* XCRemoteSwiftPackageReference "AppUpdater" */;
+			package = 62A0B27AC273EE6876B52032 /* XCRemoteSwiftPackageReference "app-updater" */;
 			productName = AppUpdater;
 		};
 		DB8225BE54B9D3C33C3FAFC8 /* Sparkle */ = {
