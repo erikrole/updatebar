@@ -38,7 +38,6 @@ final class UpdateStore {
     /// The last few in-place installs, newest first.
     var recentInstalls: [RecentInstall]
     /// Apps hidden until a date ("Remind me in a week").
-    var snoozedUntil: [String: Date]
 
     struct BatchProgress: Equatable, Sendable {
         var done: Int
@@ -55,6 +54,15 @@ final class UpdateStore {
     var checkIntervalHours: Int {
         didSet { defaults.set(checkIntervalHours, forKey: Keys.interval); scheduleChecks() }
     }
+    /// Hour (0–23) for the nightly unattended update of apps that aren't open; nil is off.
+    var autoInstallHour: Int? {
+        didSet {
+            defaults.set(autoInstallHour, forKey: Keys.autoInstallHour)
+            scheduleAutoInstall()
+        }
+    }
+    var lastAutoInstall: Date?
+    @ObservationIgnored var autoInstallTask: Task<Void, Never>?
     var notificationsEnabled: Bool {
         didSet {
             defaults.set(notificationsEnabled, forKey: Keys.notifications)
@@ -64,6 +72,8 @@ final class UpdateStore {
     var ignoredApps: Set<String>
     var skippedVersions: [String: String]
     var ignoredAppNames: [String: String]
+    /// Apps whose updates are hidden until a date ("Remind me tomorrow").
+    var snoozedUntil: [String: Date]
     /// Apps opted into pre-release (beta) updates.
     var betaApps: Set<String>
     var showsTools: Bool {
@@ -103,6 +113,7 @@ final class UpdateStore {
         static let ignored = "ignoredApps"
         static let ignoredNames = "ignoredAppNames"
         static let skipped = "skippedVersions"
+        static let autoInstallHour = "autoInstallHour"
         static let notified = "notifiedUpdateIDs"
         static let repositories = "githubRepositories"
         static let betaApps = "betaApps"
@@ -131,13 +142,17 @@ final class UpdateStore {
         self.backgroundChecks = backgroundChecks
         checkIntervalHours = defaults.object(forKey: Keys.interval) as? Int ?? 6
         notificationsEnabled = defaults.object(forKey: Keys.notifications) as? Bool ?? true
+        autoInstallHour = (defaults.object(forKey: Keys.autoInstallHour) as? Int).flatMap { (0...23).contains($0) ? $0 : nil }
         ignoredApps = Set(defaults.stringArray(forKey: Keys.ignored) ?? [])
         ignoredAppNames = defaults.dictionary(forKey: Keys.ignoredNames) as? [String: String] ?? [:]
         skippedVersions = defaults.dictionary(forKey: Keys.skipped) as? [String: String] ?? [:]
         notifiedUpdateIDs = Set(defaults.stringArray(forKey: Keys.notified) ?? [])
         betaApps = Set(defaults.stringArray(forKey: Keys.betaApps) ?? [])
         showsTools = defaults.object(forKey: Keys.showsTools) as? Bool ?? true
-        snoozedUntil = (defaults.dictionary(forKey: Keys.snoozed) as? [String: Date] ?? [:])
+        snoozedUntil = (defaults.dictionary(forKey: Keys.snoozed) ?? [:]).compactMapValues { value in
+                if let date = value as? Date { return date }
+                return (value as? Double).map(Date.init(timeIntervalSince1970:))
+            }
             .filter { $0.value > Date() }
         recentInstalls = defaults.data(forKey: Keys.recent)
             .flatMap { try? JSONDecoder().decode([RecentInstall].self, from: $0) } ?? []
@@ -205,6 +220,7 @@ final class UpdateStore {
         // Notification permission is asked the first time there is an update to
         // announce, so the prompt arrives with context.
         scheduleChecks()
+        scheduleAutoInstall()
         PKGInstaller.sweepStaging()
         terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
@@ -297,17 +313,39 @@ final class UpdateStore {
         UpdateCheckCycle.resolve(self)
     }
 
-    /// Hides the app's update for a week; it comes back on the first check after that.
-    func snooze(_ row: AppUpdate, now: Date = Date()) {
+    /// Hides this app's update for `days`, then it comes back on the next check.
+    func snooze(_ row: AppUpdate, days: Int = 7, now: Date = Date()) {
         guard !runningActions.contains(row.id) else { return }
-        snoozedUntil[row.app.bundleIdentifier] = now.addingTimeInterval(Self.snoozeInterval)
-        defaults.set(snoozedUntil, forKey: Keys.snoozed)
+        snoozedUntil[row.app.bundleIdentifier] = now.addingTimeInterval(TimeInterval(days) * 86_400)
+        saveSnoozes()
         UpdateCheckCycle.resolve(self)
+    }
+
+    /// Apps still snoozed at `now`; expired entries are dropped.
+    func activeSnoozes(now: Date = Date()) -> Set<String> {
+        let active = snoozedUntil.filter { $0.value > now }
+        if active.count != snoozedUntil.count {
+            snoozedUntil = active
+            saveSnoozes()
+        }
+        return Set(active.keys)
     }
 
     func clearSnoozes() {
         snoozedUntil = [:]
+        saveSnoozes()
+        UpdateCheckCycle.resolve(self)
+    }
+
+    private func saveSnoozes() {
         defaults.set(snoozedUntil, forKey: Keys.snoozed)
+    }
+
+    /// After a restore, skip the version that was swapped out so a later "Update all" or nightly run
+    /// doesn't quietly reinstall it.
+    func skip(version: String, of bundleIdentifier: String) {
+        skippedVersions[bundleIdentifier] = version
+        defaults.set(skippedVersions, forKey: Keys.skipped)
         UpdateCheckCycle.resolve(self)
     }
 

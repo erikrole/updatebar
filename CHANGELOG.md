@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Snooze an update until tomorrow or next week.
+- Optional nightly unattended install for apps that aren't open.
+- Keep the previous copy after an in-place download update with Restore in Settings and confirmed cleanup after two weeks.
+
 ### November 27 UI and UX pass
 - Row messages are neutral; only errors get an orange symbol (with a Copy button). Status green/orange now colours symbols, not caption text.
 - Update all shows a spinner only on the active row, "Waiting" on queued rows, and "Updating 2 of 7…" in the header and footer. Its tooltip names the running apps it will quit and reopen.

@@ -35,6 +35,8 @@ elevates); the row then shows "Opened in Installer" and UpdateStore re-checks wh
 
 Popover layout constants live in `PopoverMetrics` (`UpdateBarView.swift`); the hosting controller sizes the popover from content (`.preferredContentSize`). Row message colour comes from `failedActions`: use `setProgress`/`setFailure`, not `actionMessages` directly. Notifications ask permission at first send, alerts only.
 
+`DMGInstaller` hands the replaced copy to `PreviousVersions` (expired after 14 days, removed only after confirmation, `Previous.noindex`) instead of deleting it; restores refuse while the app runs and keep the swapped-out copy. Snoozes (`snoozedUntil`) are resolver exclusions that expire on their own. `ScheduledInstall` runs the daily unattended batch through `AppUpdateActions.install`, only for `installsInPlace` rows whose app isn't running, and skips a run more than two hours late.
+
 Tests must use isolated defaults and fixture network responses. Never invoke
 `--install`, Homebrew upgrades, or real Sparkle installs merely to test the app.
 Do not commit cached indexes, application inventories, live reports, generated

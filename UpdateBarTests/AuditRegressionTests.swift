@@ -298,10 +298,8 @@ private actor Gate {
 @MainActor
 final class StoreRegressionTests: XCTestCase {
     private func preferences() -> UserDefaults {
-        let name = "UpdateBarTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = makeTestDefaults("UpdateBarTests")
         defaults.set(false, forKey: "notificationsEnabled")
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         return defaults
     }
 
@@ -318,6 +316,22 @@ final class StoreRegressionTests: XCTestCase {
         value.apps.append(app)
         value.result.updates.append(AvailableUpdate(bundleIdentifier: app.id, source: .homebrew, version: "2", comparableVersion: "2", releaseDate: nil, releaseNotes: nil, releaseNotesURL: nil, downloadURL: nil, action: .pkgInstall(URL(string: "https://example.com/update.pkg")!)))
         return value
+    }
+
+    func testSnoozeHidesAnUpdateUntilItExpires() async throws {
+        let defaults = preferences(), result = snapshot()
+        let store = UpdateStore(defaults: defaults, collect: { _, _, _ in result })
+        await store.checkNow(notify: false)
+        let row = try XCTUnwrap(store.rows.first)
+        store.snooze(row, days: 1)
+        XCTAssertTrue(store.rows.isEmpty)
+        // Survives a relaunch, and expires on its own.
+        let relaunched = UpdateStore(defaults: defaults, collect: { _, _, _ in result })
+        XCTAssertEqual(relaunched.activeSnoozes(), ["test.App"])
+        XCTAssertTrue(relaunched.activeSnoozes(now: Date().addingTimeInterval(2 * 86_400)).isEmpty)
+        XCTAssertTrue(relaunched.snoozedUntil.isEmpty, "expired snoozes are dropped")
+        store.clearSnoozes()
+        XCTAssertEqual(store.rows.map(\.id), ["test.App"])
     }
 
     func testUpdateAllExcludesInteractivePackages() async {
@@ -715,10 +729,8 @@ final class BackgroundCheckSchedulerTests: XCTestCase {
         let activity = ScriptedBackgroundActivity()
         let scheduler = BackgroundCheckScheduler { _ in activity as any BackgroundActivityScheduling }
         let checks = Counter()
-        let name = "UpdateBarTests.scheduler.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = makeTestDefaults("UpdateBarTests.scheduler")
         defaults.set(false, forKey: "notificationsEnabled")
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         let checked = expectation(description: "check ran")
         let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
             if checks.increment() == 1 { checked.fulfill() }

@@ -33,7 +33,7 @@ enum DMGInstaller {
             // An interrupted earlier update can leave a staging copy or backup beside the app.
             let folder = destination.deletingLastPathComponent()
             for item in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-            where item.hasPrefix(".\(destination.lastPathComponent).update-") || item == ".\(destination.lastPathComponent).updatebar-backup" {
+            where item.hasPrefix(".\(destination.lastPathComponent).update-") {
                 try? fm.removeItem(at: folder.appending(path: item))
             }
             // Own releases pass our Team ID; anything else must be signed by whoever signed the app now installed.
@@ -104,8 +104,7 @@ enum DMGInstaller {
             }
 
             progress("Installing…")
-            let backup = destination.deletingLastPathComponent().appending(path: ".\(destination.lastPathComponent).updatebar-backup")
-            try? fm.removeItem(at: backup)
+            let backup = destination.deletingLastPathComponent().appending(path: ".\(destination.lastPathComponent).updatebar-backup-\(UUID().uuidString)")
             try fm.moveItem(at: destination, to: backup)
             do {
                 try fm.moveItem(at: stage, to: destination)
@@ -127,7 +126,10 @@ enum DMGInstaller {
                     throw Failure(message: "\(name) updated but wouldn't open, so the previous version was restored.")
                 }
             }
-            try? fm.removeItem(at: backup)
+            // Keep the replaced copy for two weeks so it can be restored from Settings.
+            guard PreviousVersions.standard.keep(backup, for: app) else {
+                throw Failure(message: "Installed the update. The previous version is at \(backup.path).")
+            }
             return .installed
         } catch let failure as Failure {
             if let staged { try? fm.removeItem(at: staged) }

@@ -110,7 +110,7 @@ final class BrewAppLiveTests: XCTestCase {
         try XCTSkipUnless(env["UPDATEBAR_LIVE_BREW"] == "1")
         let id = try XCTUnwrap(env["UPDATEBAR_LIVE_BUNDLE_ID"])
         let token = try XCTUnwrap(env["UPDATEBAR_LIVE_CASK"])
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let defaults = makeTestDefaults("UpdateBarLive")
         let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
             let apps = AppScanner().scan().filter { $0.bundleIdentifier == id }
             return UpdateStore.CheckSnapshot(apps: apps, result: await HomebrewChecker().check(apps))

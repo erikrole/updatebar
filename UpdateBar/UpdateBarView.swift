@@ -199,7 +199,7 @@ struct UpdateBarView: View {
                             },
                             perform: { store.perform(row) },
                             skip: { store.skip(row) },
-                            snooze: { store.snooze(row) },
+                            snooze: { store.snooze(row, days: $0) },
                             ignore: { store.ignore(row) }
                         )
                         .transition(.opacity)
@@ -453,7 +453,7 @@ private struct UpdateRow: View {
     let toggle: () -> Void
     let perform: () -> Void
     let skip: () -> Void
-    let snooze: () -> Void
+    let snooze: (Int) -> Void
     let ignore: () -> Void
 
     @SwiftUI.State private var showsFullNotes = false
@@ -497,7 +497,7 @@ private struct UpdateRow: View {
             .onTapGesture(perform: toggle)
             .contextMenu { contextMenu }
             .accessibilityAction(named: "Skip \(row.update.version)") { if !isBusy { skip() } }
-            .accessibilityAction(named: "Remind me in a week") { if !isBusy { snooze() } }
+            .accessibilityAction(named: "Remind me in a week") { if !isBusy { snooze(7) } }
             .accessibilityAction(named: "Ignore \(row.app.name)") { if !isBusy { ignore() } }
             .accessibilityAction(named: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([row.app.url]) }
 
@@ -544,7 +544,8 @@ private struct UpdateRow: View {
     @ViewBuilder
     private var contextMenu: some View {
         Button("Skip \(row.update.version)", action: skip).disabled(isBusy)
-        Button("Remind Me in a Week", action: snooze).disabled(isBusy)
+        Button("Remind Me Tomorrow") { snooze(1) }.disabled(isBusy)
+        Button("Remind Me in a Week") { snooze(7) }.disabled(isBusy)
         Button("Ignore \(row.app.name)", action: ignore).disabled(isBusy)
         Divider()
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([row.app.url]) }
@@ -638,8 +639,9 @@ private struct UpdateRow: View {
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
+                Button("Remind me tomorrow") { snooze(1) }
                 Button("Skip this version", action: skip)
-                Button("Remind me in a week", action: snooze)
+                Button("Remind me in a week") { snooze(7) }
                 Button("Ignore app", action: ignore)
             }
             .buttonStyle(.link)
