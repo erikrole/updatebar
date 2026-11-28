@@ -298,10 +298,8 @@ private actor Gate {
 @MainActor
 final class StoreRegressionTests: XCTestCase {
     private func preferences() -> UserDefaults {
-        let name = "UpdateBarTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = makeTestDefaults("UpdateBarTests")
         defaults.set(false, forKey: "notificationsEnabled")
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         return defaults
     }
 
@@ -715,10 +713,8 @@ final class BackgroundCheckSchedulerTests: XCTestCase {
         let activity = ScriptedBackgroundActivity()
         let scheduler = BackgroundCheckScheduler { _ in activity as any BackgroundActivityScheduling }
         let checks = Counter()
-        let name = "UpdateBarTests.scheduler.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
+        let defaults = makeTestDefaults("UpdateBarTests.scheduler")
         defaults.set(false, forKey: "notificationsEnabled")
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         let checked = expectation(description: "check ran")
         let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
             if checks.increment() == 1 { checked.fulfill() }
