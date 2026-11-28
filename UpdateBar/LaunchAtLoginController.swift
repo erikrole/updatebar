@@ -19,7 +19,7 @@ final class LaunchAtLoginController {
             storedPreference: storedPreference,
             serviceStatus: status
         ) else {
-            errorMessage = "Launch at Login is unavailable."
+            errorMessage = "Open at login is unavailable."
             return
         }
         if storedPreference == nil {
@@ -53,6 +53,11 @@ final class LaunchAtLoginController {
 
     func refresh() {
         status = service.status
+        if status == .enabled {
+            errorMessage = nil
+        } else if status == .requiresApproval, errorMessage == nil {
+            errorMessage = "Refresh needs approval in Login Items."
+        }
     }
 
     func openSettings() {

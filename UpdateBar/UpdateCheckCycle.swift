@@ -48,8 +48,12 @@ enum UpdateCheckCycle {
             apps: store.installedApps,
             result: store.lastResult,
             ignoredApps: store.ignoredApps,
-            skippedVersions: store.skippedVersions
+            skippedVersions: store.skippedVersions,
+            snoozedUntil: store.snoozedUntil
         )
+        // Rows that left the list no longer need their package or handoff state.
+        let live = Set(store.rows.map(\.id))
+        store.openedPackages.formIntersection(live)
     }
 
     static func collect(

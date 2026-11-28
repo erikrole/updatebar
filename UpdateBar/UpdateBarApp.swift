@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct UpdateBarApp: App {
@@ -13,7 +14,11 @@ struct UpdateBarApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Opens the SwiftUI Settings scene. The popover's view hands over its
+    /// `openSettings` environment action, so the status item menu uses the same route.
+    static var openSettings: (@MainActor () -> Void)?
+
     let store = UpdateStore()
     let launchAtLogin = LaunchAtLoginController()
     private let popover = NSPopover()
@@ -32,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await printReportAndExit() }
             return
         }
+        UNUserNotificationCenter.current().delegate = self
+        UpdateNotifier.registerCategories()
         configurePopover()
         configureStatusItem()
         observeStore()
@@ -46,10 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = item.button else { return }
         button.target = self
-        button.action = #selector(togglePopover(_:))
+        button.action = #selector(statusItemClicked(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.imagePosition = .imageLeading
         button.imageHugsTitle = true
-        button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        button.font = NSFont.menuBarFont(ofSize: 0)
         statusItem = item
         SelfUpdate.updater.hostView = item.button
         updateStatusItem()
@@ -82,10 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 380, height: 520)
-        popover.contentViewController = NSHostingController(
-            rootView: UpdateBarView(store: store)
-        )
+        let host = NSHostingController(rootView: UpdateBarView(store: store))
+        // The popover follows the view's height: short when there's little to show.
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(popoverDidClose(_:)),
@@ -96,7 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func observeStore() {
         withObservationTracking {
+            // statusSummary returns early during installs, so read the count and
+            // activity directly as well.
             _ = store.statusSummary
+            _ = store.pendingCount
+            _ = store.runningActions
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -107,7 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !SelfUpdate.isPreparing else { return .terminateCancel }
+        guard !SelfUpdate.isPreparing else {
+            store.banner = UpdateStore.Banner(text: "Refresh is preparing an update. Wait for it to finish before quitting.", isWarning: true)
+            if !popover.isShown { togglePopover(nil) }
+            return .terminateCancel
+        }
         guard store.runningActions.isEmpty else {
             store.banner = UpdateStore.Banner(text: "An update is still running. Wait for it to finish before quitting.", isWarning: true)
             if !popover.isShown { togglePopover(nil) }
@@ -127,7 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem?.button else { return }
         let count = store.pendingCount
         let summary = "Refresh: \(store.statusSummary)"
-        let symbol = count == 0 ? "arrow.down.app" : "arrow.down.app.fill"
+        let symbol = if !store.runningActions.isEmpty {
+            "arrow.triangle.2.circlepath"
+        } else {
+            count == 0 ? "arrow.down.app" : "arrow.down.app.fill"
+        }
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: summary)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))
         image?.isTemplate = true
@@ -199,14 +219,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         exit(outcome.hasPrefix("INSTALLED") || outcome.hasPrefix("OPENED") ? 0 : 1)
     }
 
+    @objc private func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showStatusMenu()
+        } else {
+            togglePopover(sender)
+        }
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
-        guard let button = statusItem?.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.becomeKey()
-            installOutsideClickMonitor()
+            showPopover()
+        }
+    }
+
+    private func showPopover() {
+        guard let button = statusItem?.button, !popover.isShown else { return }
+        store.checkIfStale()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // An agent app has to activate before the popover can take ⌘R, ⌘, and ⌘Q.
+        NSApp.activate()
+        popover.contentViewController?.view.window?.makeKey()
+        installOutsideClickMonitor()
+    }
+
+    /// Right-click (or Control-click): the common actions without opening the popover.
+    private func showStatusMenu() {
+        guard let button = statusItem?.button else { return }
+        if popover.isShown { popover.performClose(nil) }
+        let menu = NSMenu()
+        // Items have targets, so NSMenu would otherwise re-enable the disabled ones.
+        menu.autoenablesItems = false
+        let check = NSMenuItem(title: store.isChecking ? "Checking…" : "Check Now", action: #selector(menuCheckNow), keyEquivalent: "")
+        check.isEnabled = !store.isChecking
+        menu.addItem(check)
+        if store.inPlaceUpdateCount > 1 {
+            let all = NSMenuItem(title: "Update All (\(store.inPlaceUpdateCount))", action: #selector(menuUpdateAll), keyEquivalent: "")
+            all.isEnabled = store.canInstallUpdates && !store.isChecking
+            menu.addItem(all)
+        }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ","))
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit Refresh", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        menu.addItem(quit)
+        for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    }
+
+    @objc private func menuCheckNow() {
+        Task { await store.checkNow() }
+    }
+
+    @objc private func menuUpdateAll() {
+        store.updateAllInPlace()
+    }
+
+    @objc private func menuOpenSettings() {
+        if let open = Self.openSettings {
+            open()
+            NSApp.activate()
+            return
+        }
+        // The popover's view hasn't appeared yet, so it hasn't handed over the
+        // Settings action. Show it once, wait (briefly) for the handover, then
+        // close it and open Settings.
+        showPopover()
+        Task { @MainActor in
+            for _ in 0..<50 where Self.openSettings == nil {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            popover.performClose(nil)
+            Self.openSettings?()
+            NSApp.activate()
+        }
+    }
+
+    // MARK: - Notifications
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let action = response.actionIdentifier
+        let bundleIdentifier = response.notification.request.content.userInfo[UpdateNotifier.bundleIdentifierKey] as? String
+        await MainActor.run {
+            if action == UpdateNotifier.updateActionID,
+               let bundleIdentifier,
+               let row = store.rows.first(where: { $0.app.bundleIdentifier == bundleIdentifier }),
+               row.installsInPlace {
+                store.perform(row)
+            }
+            showPopover()
         }
     }
 }

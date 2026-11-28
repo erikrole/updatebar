@@ -46,10 +46,15 @@ is used.
   in-place update one after another, including my own apps' signed DMG or ZIP releases. Chrome, Edge, Brave, and Vivaldi open their
   own update page; other self-updating apps are launched.
 - Signed package updates show “Install…” and open Apple’s Installer after verification.
-  Finish there, then check again. These interactive packages are excluded from Update all.
-- Release notes and options have an explicit keyboard-accessible button. Command-R
-  checks again, and failure details can be selected and copied. Normal Quit waits
-  until an active update finishes.
+  The row then shows “Opened in Installer”, and Refresh checks again when Installer
+  closes. These interactive packages are excluded from Update all. Apps Refresh opens
+  to update themselves are re-checked when they quit.
+- Each row's chevron opens release notes and options (Skip this version, Remind me in
+  a week, Ignore app). Command-R checks again, failure details can be copied, and
+  right-clicking the menu bar icon offers Check Now, Update All, Settings and Quit.
+  Normal Quit waits until an active update finishes.
+- Notifications ask for permission with the first update they announce. Clicking one
+  opens the popover; a single in-place update offers an Update button.
 
 A failed update stays on that row and does not cancel the rest of Update all.
 A Homebrew run that stops midway keeps what it already upgraded and says how
@@ -135,7 +140,7 @@ Refresh is released under the MIT License.
 
 AppUpdater checks [erikrole/UpdateBar](https://github.com/erikrole/UpdateBar/releases) for signed ZIP releases. Normal Release launches check automatically; tests and helper/command launches skip automatic checks. Use **Check for Refresh Updates…** in Settings > Refresh.
 
-`project.yml` pins the public [AppUpdater](https://github.com/erikrole/AppUpdater) package to `9ada219929d278da23a003382ed599d4590f78ec`; rerun XcodeGen after changing the pin. Keep package resolution checked in. App and package targets require **macOS 27**. The host retains its save and busy checks during updater relaunch; no forced-exit fallback is configured.
+`project.yml` pins the public [AppUpdater](https://github.com/erikrole/app-updater) package to `e40e410da1362a5fd4b88f5b479b34af9c530d5b`; rerun XcodeGen after changing the pin. Keep package resolution checked in. App and package targets require **macOS 27**. The host retains its save and busy checks during updater relaunch; no forced-exit fallback is configured.
 
 Published on October 23, 2026 as [UpdateBar 0.1.3](https://github.com/erikrole/UpdateBar/releases/tag/v0.1.3), build 5, from source `5675bd0287983d492af9548a4a1cadf39ed0556e`. The Apple Silicon ZIP requires macOS 27 or later and is Developer ID signed, notarized, and stapled. A SHA-256 checksum and provenance manifest are attached to the release.
 

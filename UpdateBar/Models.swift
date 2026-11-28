@@ -88,6 +88,8 @@ struct AvailableUpdate: Identifiable, Hashable, Sendable {
     let action: UpdateAction
     /// The pre-release channel ("beta") when this isn't a stable release.
     var channel: String? = nil
+    /// Bytes to download, when the source publishes it (GitHub assets, Sparkle enclosures).
+    var downloadSize: Int64? = nil
 
     var id: String { "\(bundleIdentifier)|\(source.rawValue)|\(version)" }
 }
