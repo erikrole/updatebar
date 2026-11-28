@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -10,12 +11,15 @@ final class UpdateStore {
     var tools: [ToolUpdate] = []
     /// The brew run in progress for tools, if any.
     var toolRun: BrewRunProgress?
-    /// A short result line after an install or upgrade. Warnings stay until the next run.
+    /// A short result line after an install or upgrade. Successes clear themselves
+    /// after `bannerLifetime`; warnings stay until the next run.
     var banner: Banner?
 
     struct Banner: Equatable, Sendable {
         var text: String
         var isWarning: Bool
+        /// A next step rather than a result (a package waiting in Installer).
+        var isNotice = false
     }
     var failures: [CheckFailure] = []
     var appCount = 0
@@ -23,6 +27,29 @@ final class UpdateStore {
     var isChecking = false
     var runningActions: Set<String> = []
     var actionMessages: [String: String] = [:]
+    /// Actions whose message is an error rather than progress or a notice.
+    var failedActions: Set<String> = []
+    /// Package rows already opened in Installer, waiting for it to close.
+    var openedPackages: Set<String> = []
+    /// The app installer running now, inside a batch.
+    var activeAppID: String?
+    /// How far an app batch has got, for "Updating 2 of 7…".
+    var appBatch: BatchProgress?
+    /// The last few in-place installs, newest first.
+    var recentInstalls: [RecentInstall]
+    /// Apps hidden until a date ("Remind me in a week").
+
+    struct BatchProgress: Equatable, Sendable {
+        var done: Int
+        var total: Int
+    }
+
+    struct RecentInstall: Codable, Equatable, Identifiable, Sendable {
+        var name: String
+        var version: String
+        var date: Date
+        var id: String { "\(name)|\(version)|\(date.timeIntervalSince1970)" }
+    }
 
     var checkIntervalHours: Int {
         didSet { defaults.set(checkIntervalHours, forKey: Keys.interval); scheduleChecks() }
@@ -60,7 +87,10 @@ final class UpdateStore {
     var installedApps: [InstalledApp] = []
     var notifiedUpdateIDs: Set<String>
     @ObservationIgnored var checkTask: Task<Void, Never>?
-    @ObservationIgnored var activeAppID: String?
+    /// Apps (or Installer) whose quit should trigger a fresh check.
+    @ObservationIgnored var handoffWatch: Set<String> = []
+    @ObservationIgnored private var terminationObserver: (any NSObjectProtocol)?
+    @ObservationIgnored var bannerLifetime: Duration = .seconds(30)
     @ObservationIgnored var toolRunID: UUID?
     @ObservationIgnored var refreshRequested = false
     @ObservationIgnored var shouldNotifyForCheck = false
@@ -83,13 +113,18 @@ final class UpdateStore {
         static let ignored = "ignoredApps"
         static let ignoredNames = "ignoredAppNames"
         static let skipped = "skippedVersions"
-        static let snoozed = "snoozedUntil"
         static let autoInstallHour = "autoInstallHour"
         static let notified = "notifiedUpdateIDs"
         static let repositories = "githubRepositories"
         static let betaApps = "betaApps"
         static let showsTools = "showsCommandLineTools"
+        static let snoozed = "snoozedUntil"
+        static let recent = "recentInstalls"
     }
+
+    static let installerBundleID = "com.apple.installer"
+    static let snoozeInterval: TimeInterval = 7 * 24 * 60 * 60
+    static let recentLimit = 5
 
     init(
         defaults: UserDefaults = .standard,
@@ -111,11 +146,16 @@ final class UpdateStore {
         ignoredApps = Set(defaults.stringArray(forKey: Keys.ignored) ?? [])
         ignoredAppNames = defaults.dictionary(forKey: Keys.ignoredNames) as? [String: String] ?? [:]
         skippedVersions = defaults.dictionary(forKey: Keys.skipped) as? [String: String] ?? [:]
-        snoozedUntil = (defaults.dictionary(forKey: Keys.snoozed) as? [String: Double] ?? [:])
-            .mapValues { Date(timeIntervalSince1970: $0) }
         notifiedUpdateIDs = Set(defaults.stringArray(forKey: Keys.notified) ?? [])
         betaApps = Set(defaults.stringArray(forKey: Keys.betaApps) ?? [])
         showsTools = defaults.object(forKey: Keys.showsTools) as? Bool ?? true
+        snoozedUntil = (defaults.dictionary(forKey: Keys.snoozed) ?? [:]).compactMapValues { value in
+                if let date = value as? Date { return date }
+                return (value as? Double).map(Date.init(timeIntervalSince1970:))
+            }
+            .filter { $0.value > Date() }
+        recentInstalls = defaults.data(forKey: Keys.recent)
+            .flatMap { try? JSONDecoder().decode([RecentInstall].self, from: $0) } ?? []
     }
 
     /// Tools you installed yourself, real releases before rebuilds; dependencies are
@@ -136,9 +176,15 @@ final class UpdateStore {
 
     var statusSummary: String {
         if let toolRun { return toolRun.summary }
+        if let appBatch, appBatch.total > 1 {
+            return "Updating \(min(appBatch.done + 1, appBatch.total)) of \(appBatch.total)…"
+        }
         if !runningActions.isEmpty { return "Updating apps…" }
-        if isChecking && lastChecked == nil { return "Checking for updates" }
-        if pendingCount > 0 { return "\(pendingCount) update\(pendingCount == 1 ? "" : "s") available" }
+        if isChecking && lastChecked == nil { return "Checking for updates…" }
+        if pendingCount > 0 {
+            let updates = "\(pendingCount) update\(pendingCount == 1 ? "" : "s") available"
+            return failures.isEmpty ? updates : "\(updates) · \(failures.count) couldn’t be checked"
+        }
         if !failures.isEmpty { return "Some updates couldn’t be checked" }
         if lastChecked == nil { return "Waiting to check for updates" }
         if !requestedTools.isEmpty || !dependencyTools.isEmpty { return "Tool maintenance available" }
@@ -171,11 +217,64 @@ final class UpdateStore {
     }
 
     func start() {
-        if notificationsEnabled { UpdateNotifier.requestPermission() }
+        // Notification permission is asked the first time there is an update to
+        // announce, so the prompt arrives with context.
         scheduleChecks()
         scheduleAutoInstall()
         PKGInstaller.sweepStaging()
+        terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let bundleIdentifier = app?.bundleIdentifier else { return }
+            MainActor.assumeIsolated { self?.applicationDidQuit(bundleIdentifier) }
+        }
         Task { await checkNow() }
+    }
+
+    /// Installer or a self-updating app we handed off to has quit: its update is
+    /// probably on disk now, so look again.
+    func applicationDidQuit(_ bundleIdentifier: String) {
+        guard handoffWatch.remove(bundleIdentifier) != nil else { return }
+        if bundleIdentifier == Self.installerBundleID { openedPackages.removeAll() }
+        Task { await checkNow(refreshAfterCurrent: true) }
+    }
+
+    /// Opening the menu re-checks when the last result is older than `maxAge`.
+    func checkIfStale(maxAge: TimeInterval = 15 * 60, now: Date = Date()) {
+        guard !isChecking, runningActions.isEmpty, let lastChecked,
+              now.timeIntervalSince(lastChecked) > maxAge else { return }
+        Task { await checkNow(notify: false) }
+    }
+
+    // MARK: - Messages and banners
+
+    func setProgress(_ text: String?, for id: String) {
+        actionMessages[id] = text
+        failedActions.remove(id)
+    }
+
+    func setFailure(_ text: String, for id: String) {
+        actionMessages[id] = text
+        failedActions.insert(id)
+    }
+
+    /// Shows a result line. Successes clear themselves; warnings stay.
+    func showBanner(_ text: String, isWarning: Bool, isNotice: Bool = false) {
+        let shown = Banner(text: text, isWarning: isWarning, isNotice: isNotice)
+        banner = shown
+        guard !isWarning else { return }
+        let lifetime = bannerLifetime
+        Task { [weak self] in
+            try? await Task.sleep(for: lifetime)
+            if self?.banner == shown { self?.banner = nil }
+        }
+    }
+
+    func recordInstall(_ row: AppUpdate, at date: Date = Date()) {
+        recentInstalls.insert(RecentInstall(name: row.app.name, version: row.update.version, date: date), at: 0)
+        recentInstalls = Array(recentInstalls.prefix(Self.recentLimit))
+        if let data = try? JSONEncoder().encode(recentInstalls) { defaults.set(data, forKey: Keys.recent) }
     }
 
     func checkNow(refreshAfterCurrent: Bool = false, notify: Bool = true) async {
@@ -191,12 +290,14 @@ final class UpdateStore {
     // MARK: - Skip and ignore
 
     func skip(_ row: AppUpdate) {
+        guard !runningActions.contains(row.id) else { return }
         skippedVersions[row.app.bundleIdentifier] = row.update.version
         defaults.set(skippedVersions, forKey: Keys.skipped)
         UpdateCheckCycle.resolve(self)
     }
 
     func ignore(_ row: AppUpdate) {
+        guard !runningActions.contains(row.id) else { return }
         ignoredApps.insert(row.app.bundleIdentifier)
         ignoredAppNames[row.app.bundleIdentifier] = row.app.name
         defaults.set(Array(ignoredApps), forKey: Keys.ignored)
@@ -213,7 +314,8 @@ final class UpdateStore {
     }
 
     /// Hides this app's update for `days`, then it comes back on the next check.
-    func snooze(_ row: AppUpdate, days: Int, now: Date = Date()) {
+    func snooze(_ row: AppUpdate, days: Int = 7, now: Date = Date()) {
+        guard !runningActions.contains(row.id) else { return }
         snoozedUntil[row.app.bundleIdentifier] = now.addingTimeInterval(TimeInterval(days) * 86_400)
         saveSnoozes()
         UpdateCheckCycle.resolve(self)
@@ -236,7 +338,7 @@ final class UpdateStore {
     }
 
     private func saveSnoozes() {
-        defaults.set(snoozedUntil.mapValues(\.timeIntervalSince1970), forKey: Keys.snoozed)
+        defaults.set(snoozedUntil, forKey: Keys.snoozed)
     }
 
     /// After a restore, skip the version that was swapped out so a later "Update all" or nightly run

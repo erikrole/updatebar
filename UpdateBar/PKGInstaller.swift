@@ -12,7 +12,7 @@ enum PKGInstaller {
 
     struct Failure: Error { let message: String }
 
-    static let openedNotice = "Opened in Installer. Finish there, then Refresh will pick up the new version."
+    static let openedNotice = "Opened in Installer. Finish there; Refresh checks again when Installer closes."
 
     /// Where verified packages wait for Installer to read them. Swept at launch.
     static var stagingDirectory: URL {

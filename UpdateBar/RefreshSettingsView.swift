@@ -1,3 +1,4 @@
+import AppUpdater
 import SwiftUI
 
 struct RefreshSettingsView: View {
@@ -7,13 +8,16 @@ struct RefreshSettingsView: View {
     }
 
     @AppStorage(SelfUpdate.autoUpdateKey) private var autoUpdate = true
+    @AppStorage(SelfUpdate.installOnQuitKey) private var installOnQuit = false
     @Bindable var store: UpdateStore
     @Bindable var launchAtLogin: LaunchAtLoginController
+    @State private var recoveryTarget: InstalledApp?
+    @State private var recoveryMessage: String?
 
     var body: some View {
         Form {
             Section {
-                FamilyHeader(title: "Refresh", subtitle: "App and tool updates")
+                FamilyHeader(title: "Refresh", subtitle: "Version \(Self.appVersion) · App and tool updates")
             }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(
@@ -21,7 +25,19 @@ struct RefreshSettingsView: View {
                     set: { launchAtLogin.setEnabled($0) }
                 ))
                 if let error = launchAtLogin.errorMessage {
-                    Text(error).font(.caption).foregroundStyle(.secondary)
+                    Label {
+                        Text(error)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                if launchAtLogin.requiresApproval {
+                    Button("Open Login Items Settings…") {
+                        launchAtLogin.openSettings()
+                    }
+                    .controlSize(.small)
                 }
                 Toggle("Notify me about new updates", isOn: $store.notificationsEnabled)
                 Picker("Check every", selection: $store.checkIntervalHours) {
@@ -43,6 +59,20 @@ struct RefreshSettingsView: View {
                     if let last = store.lastAutoInstall {
                         Text("Last ran \(last.formatted(date: .abbreviated, time: .shortened))")
                             .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent {
+                    Button(store.isChecking ? "Checking…" : "Check Now") {
+                        Task { await store.checkNow() }
+                    }
+                    .disabled(store.isChecking)
+                } label: {
+                    if let lastChecked = store.lastChecked {
+                        TimelineView(.periodic(from: .now, by: 60)) { _ in
+                            Text("Last checked \(lastChecked.formatted(.relative(presentation: .named)))")
+                        }
+                    } else {
+                        Text("Not checked yet")
                     }
                 }
             }
@@ -67,14 +97,28 @@ struct RefreshSettingsView: View {
             } header: {
                 Text("Beta updates")
             } footer: {
-                Text("Apps listed here publish betas through Sparkle. Turn one on to be offered its betas as well as stable releases.")
+                Text("Apps listed here publish betas through their own update feed. Turn one on to be offered its betas as well as stable releases.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section("Refresh updates") {
-                Toggle("Update Refresh automatically", isOn: $autoUpdate)
-                Button("Check for Refresh Updates…") { SelfUpdate.checkNow() }
+                Toggle("Download Refresh updates automatically", isOn: $autoUpdate)
+                Toggle("Install Refresh updates on quit", isOn: $installOnQuit)
+                Button(SelfUpdate.menuState.title) { SelfUpdate.updater.performMenuAction() }
+            }
+
+            if !managedApps.isEmpty {
+                Section("App update status") {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        ForEach(managedApps) { app in
+                            statusRow(app, now: context.date)
+                        }
+                    }
+                    if let recoveryMessage {
+                        Text(recoveryMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
 
             PreviousVersionsSection(store: store)
@@ -95,8 +139,10 @@ struct RefreshSettingsView: View {
                     }
                 }
                 if !store.snoozedUntil.isEmpty {
-                    Button("Show \(store.snoozedUntil.count) snoozed updates now") { store.clearSnoozes() }
-                        .buttonStyle(.link)
+                    Button("Show \(store.snoozedUntil.count) snoozed app\(store.snoozedUntil.count == 1 ? "" : "s") again") {
+                        store.clearSnoozes()
+                    }
+                    .buttonStyle(.link)
                 }
                 if !store.skippedVersions.isEmpty {
                     Button("Show \(store.skippedVersions.count) skipped versions again") {
@@ -106,8 +152,68 @@ struct RefreshSettingsView: View {
                 }
             }
         }
+        .confirmationDialog("Restore the previous app version?", isPresented: Binding(
+            get: { recoveryTarget != nil }, set: { if !$0 { recoveryTarget = nil } }
+        ), presenting: recoveryTarget) { app in
+            Button("Restore Previous Version", role: .destructive) { restore(app) }
+        } message: { app in
+            Text("Quit \(app.name) first. This restores the verified app bundle. Your app data stays in place.")
+        }
         .formStyle(.grouped)
         .frame(width: 480, height: 540)
+        .onAppear { launchAtLogin.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            launchAtLogin.refresh()
+        }
+    }
+
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        guard let build = info?["CFBundleVersion"] as? String, build != short else { return short }
+        return "\(short) (\(build))"
+    }
+
+    private var managedApps: [InstalledApp] {
+        store.installedApps.filter { GitHubChecker.selfUpdatingApps.contains($0.bundleIdentifier) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func statusRow(_ app: InstalledApp, now: Date) -> some View {
+        let snapshot = AppUpdater.Status.read(bundleIdentifier: app.bundleIdentifier)
+        let fresh = snapshot?.installedVersion == app.displayVersion
+        return LabeledContent(app.name) {
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("Installed \(app.displayVersion)")
+                if let snapshot, fresh {
+                    Text("Latest checked \(snapshot.latestVersion)")
+                    Text("Checked \(snapshot.lastSuccessfulCheck.formatted(.relative(presentation: .named)))")
+                    if snapshot.restartRequired, now.timeIntervalSince(snapshot.lastSuccessfulCheck) < 24 * 3600 {
+                        Text("Restart to update")
+                    }
+                } else {
+                    Text("Waiting for a check from this version")
+                }
+                if AppUpdater.hasUnconfirmedUpdate(at: app.url) {
+                    Button("Restore Previous Version…") { recoveryTarget = app }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func restore(_ app: InstalledApp) {
+        recoveryMessage = nil
+        Task {
+            do {
+                try await AppUpdater.restoreUnconfirmedUpdate(at: app.url, bundleIdentifier: app.bundleIdentifier)
+                recoveryMessage = "Restored the previous version of \(app.name)."
+                await store.checkNow(refreshAfterCurrent: true)
+            } catch {
+                recoveryMessage = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -116,12 +222,13 @@ private struct PreviousVersionsSection: View {
     let store: UpdateStore
     @State private var entries: [PreviousVersions.Entry] = []
     @State private var message: String?
+    @State private var cleanup: PreviousVersions.Entry?
     @State private var confirming: PreviousVersions.Entry?
 
     var body: some View {
         Section {
             if entries.isEmpty {
-                Text("None. When Refresh replaces an app it downloaded itself, the old copy is kept here for two weeks.")
+                Text("None. When Refresh replaces an app it downloaded itself, the old copy is kept here. After two weeks you can delete it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -133,6 +240,10 @@ private struct PreviousVersionsSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if entry.isExpired() {
+                        Text("Expired")
+                        Button("Delete…") { cleanup = entry }
+                    }
                     Button("Restore…") { confirming = entry }
                         .buttonStyle(.link)
                 }
@@ -143,6 +254,13 @@ private struct PreviousVersionsSection: View {
         } header: {
             Text("Previous versions")
         }
+        .confirmationDialog("Delete this expired backup?", isPresented: Binding(get: { cleanup != nil }, set: { if !$0 { cleanup = nil } }), presenting: cleanup) { entry in
+            Button("Delete", role: .destructive) {
+                do { try PreviousVersions.standard.deleteExpired(entry) }
+                catch { message = error.localizedDescription }
+                entries = PreviousVersions.standard.entries()
+            }
+        } message: { entry in Text("\(entry.name) \(entry.version)") }
         .onAppear { entries = PreviousVersions.standard.entries() }
         .confirmationDialog(
             "Restore \(confirming?.name ?? "") \(confirming?.version ?? "")?",

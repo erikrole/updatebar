@@ -7,19 +7,26 @@ enum AppUpdateActions {
     static func perform(_ row: AppUpdate, store: UpdateStore) {
         let id = row.id
         guard !row.requiresInstallerReservation || (store.canInstallUpdates && !store.isChecking) else { return }
-        store.actionMessages[id] = nil
+        guard !store.openedPackages.contains(id) else { return }
+        store.setProgress(nil, for: id)
         switch row.update.action {
         case .brewUpgrade, .sparkleInstall, .dmgInstall, .archiveInstall, .pkgInstall:
             install([row], on: store)
         case .openAppStore:
             NSWorkspace.shared.open(URL(string: "macappstore://apps.apple.com/updates")!)
         case .launchApp:
+            if row.app.bundleIdentifier == Bundle.main.bundleIdentifier {
+                SelfUpdate.updater.performMenuAction()
+                return
+            }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            // Its own updater takes over; look again once the user quits it.
+            store.handoffWatch.insert(row.app.bundleIdentifier)
             let completion: @Sendable (NSRunningApplication?, (any Error)?) -> Void = { [weak store] _, error in
                 guard let error else { return }
                 let message = error.localizedDescription
-                Task { @MainActor in store?.actionMessages[id] = message }
+                Task { @MainActor in store?.setFailure(message, for: id) }
             }
             if let aboutPage = updatePage(for: row.app.bundleIdentifier) {
                 // Browsers check for and apply updates when their About page opens.
@@ -62,51 +69,61 @@ enum AppUpdateActions {
         // start a second installer or a competing Homebrew formula upgrade.
         let ids = targets.map(\.id)
         store.runningActions.formUnion(ids)
-        for row in targets { store.actionMessages[row.id] = "Waiting…" }
+        for row in targets { store.setProgress(nil, for: row.id) }
+        store.appBatch = UpdateStore.BatchProgress(done: 0, total: targets.count)
         store.banner = nil
         Task {
             var released = false
             defer {
                 if !released {
                     store.activeAppID = nil
+                    store.appBatch = nil
                     store.runningActions.subtract(ids)
                 }
             }
             var failed: [String] = []
-            for row in targets {
+            for (index, row) in targets.enumerated() {
+                store.appBatch?.done = index
                 store.activeAppID = row.id
-                store.actionMessages[row.id] = "Starting update…"
+                store.setProgress("Starting update…", for: row.id)
                 let message = await store.installApp(row, store.betaChannels(for: row.id)) { status in
                     guard store.activeAppID == row.id else { return }
-                    store.actionMessages[row.id] = status
+                    store.setProgress(status, for: row.id)
                 }
                 store.activeAppID = nil
                 if let message {
-                    store.actionMessages[row.id] = message
+                    store.setFailure(message, for: row.id)
                     failed.append(row.app.name)
                 } else if case .pkgInstall = row.update.action {
-                    // The installer window is the next step; leave its notice on the row.
-                    store.actionMessages[row.id] = PKGInstaller.openedNotice
+                    // The installer window is the next step; leave its notice on the row
+                    // and look again once Installer quits.
+                    store.setProgress(PKGInstaller.openedNotice, for: row.id)
+                    store.openedPackages.insert(row.id)
+                    store.handoffWatch.insert(UpdateStore.installerBundleID)
                 } else {
-                    store.actionMessages[row.id] = nil
+                    store.setProgress(nil, for: row.id)
+                    store.recordInstall(row)
                 }
                 // Keep the batch reserved until every installer has finished.
             }
             if failed.isEmpty {
                 let packages = targets.filter { !$0.installsInPlace }.count
                 let text = packages > 0
-                    ? "Opened in Installer. Finish the installation there, then check again."
+                    ? PKGInstaller.openedNotice
                     : "Updated \(targets.count) app\(targets.count == 1 ? "" : "s")"
-                store.banner = UpdateStore.Banner(text: text, isWarning: false)
+                // A package isn't installed yet: show it as a notice, not a success.
+                store.showBanner(text, isWarning: false, isNotice: packages > 0)
+                UpdateNotifier.clearDeliveredNotifications()
             } else {
                 let updated = targets.count - failed.count
                 let names = failed.joined(separator: ", ")
                 let text = updated == 0
                     ? "Couldn't update \(names)"
                     : "Updated \(updated) of \(targets.count). \(names) still \(failed.count == 1 ? "needs" : "need") an update"
-                store.banner = UpdateStore.Banner(text: text, isWarning: true)
+                store.showBanner(text, isWarning: true)
             }
             store.activeAppID = nil
+            store.appBatch = nil
             store.runningActions.subtract(ids)
             released = true
             await store.checkNow(refreshAfterCurrent: true)
@@ -147,6 +164,14 @@ extension AppUpdate {
     var requiresInstallerReservation: Bool {
         if case .pkgInstall = update.action { return true }
         return installsInPlace
+    }
+
+    /// Whether installing quits the app and opens it again afterwards, when it's running.
+    var quitsRunningApp: Bool {
+        switch update.action {
+        case .brewUpgrade, .sparkleInstall, .dmgInstall, .archiveInstall: true
+        default: false
+        }
     }
 
     /// Whether UpdateBar can finish this update without a separate installer window.

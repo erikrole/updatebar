@@ -10,8 +10,8 @@ settings:
     DEVELOPMENT_TEAM: ""
 packages:
   AppUpdater:
-    url: https://github.com/erikrole/AppUpdater.git
-    revision: 9ada219929d278da23a003382ed599d4590f78ec
+    url: https://github.com/erikrole/app-updater.git
+    revision: e40e410da1362a5fd4b88f5b479b34af9c530d5b
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.0
@@ -29,8 +29,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.erole.UpdateBar
         PRODUCT_NAME: UpdateBar
-        MARKETING_VERSION: "0.1.5"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "0.1.7"
+        CURRENT_PROJECT_VERSION: "10"
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: UpdateBar/Info.plist

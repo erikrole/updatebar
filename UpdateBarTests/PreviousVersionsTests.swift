@@ -36,17 +36,47 @@ final class PreviousVersionsTests: XCTestCase {
         XCTAssertThrowsError(try store.restore(entry, isRunning: { _ in true })) {
             XCTAssertEqual($0 as? PreviousVersions.Failure, .init(message: "Quit Viewer, then restore it."))
         }
+        let collision = folder.appending(path: ".Viewer.app.updatebar-restore")
+        try Data("occupied".utf8).write(to: collision)
+        XCTAssertThrowsError(try store.restore(entry, isRunning: { _ in false }))
+        XCTAssertEqual(try Data(contentsOf: collision), Data("occupied".utf8))
+        try FileManager.default.removeItem(at: collision)
         XCTAssertEqual(try store.restore(entry, isRunning: { _ in false }), "2.0", "the caller skips the swapped-out version")
         XCTAssertEqual(Bundle(url: installed)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.0")
         XCTAssertEqual(store.entries().first?.version, "2.0", "the replaced copy is kept so the restore can be undone")
     }
 
-    func testOldOrBrokenEntriesArePruned() throws {
+    func testRestoreKeepsDisplacedCopyWhenArchiveIsReadOnly() throws {
+        let store = PreviousVersions(root: folder.appending(path: "Previous.noindex"))
+        let installed = try makeApp("Viewer.app", version: "2.0")
+        let backup = try makeApp("Old.app", version: "1.0")
+        let app = InstalledApp(bundleIdentifier: "test.Viewer", name: "Viewer", url: installed, shortVersion: "1.0",
+                               buildVersion: nil, sparkleFeedURL: nil, hasAppStoreReceipt: false)
+        XCTAssertTrue(store.keep(backup, for: app))
+        let entry = try XCTUnwrap(store.entries().first)
+        let fm = FileManager.default
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: store.root.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: store.root.path) }
+        XCTAssertThrowsError(try store.restore(entry, isRunning: { _ in false }))
+        let swap = folder.appending(path: ".Viewer.app.updatebar-restore")
+        XCTAssertTrue(fm.fileExists(atPath: swap.appending(path: "Contents/Info.plist").path))
+        XCTAssertTrue(fm.fileExists(atPath: installed.appending(path: "Contents/Info.plist").path))
+    }
+
+    func testExpiredEntrySurvivesListingUntilConfirmed() throws {
         let store = PreviousVersions(root: folder.appending(path: "Previous.noindex"))
         let backup = try makeApp(".Viewer.app.updatebar-backup", version: "1.0")
         let app = InstalledApp(bundleIdentifier: "test.Viewer", name: "Viewer", url: folder.appending(path: "Viewer.app"),
                                shortVersion: "1.0", buildVersion: nil, sparkleFeedURL: nil, hasAppStoreReceipt: false)
+        try Data().write(to: store.root)
+        XCTAssertFalse(store.keep(backup, for: app))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.path))
+        try FileManager.default.removeItem(at: store.root)
         store.keep(backup, for: app, now: Date().addingTimeInterval(-15 * 86_400))
+        let entry = try XCTUnwrap(store.entries().first)
+        XCTAssertTrue(entry.isExpired())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.savedApp(entry).path))
+        try store.deleteExpired(entry)
         XCTAssertTrue(store.entries().isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.root.appending(path: "test.Viewer").path))
     }

@@ -109,7 +109,8 @@ struct SparkleChecker: UpdateChecker {
             releaseNotesURL: item.releaseNotesURL,
             downloadURL: item.downloadURL,
             action: app.hasSparkleEDKey ? .sparkleInstall : .launchApp,
-            channel: item.isPrerelease ? item.channel : nil
+            channel: item.isPrerelease ? item.channel : nil,
+            downloadSize: item.downloadSize
         )
     }
 }
@@ -129,6 +130,7 @@ struct AppcastItem: Equatable, Sendable {
     var notes: String?
     var releaseNotesURL: URL?
     var downloadURL: URL?
+    var downloadSize: Int64?
 
     /// On a pre-release channel such as "beta". Sparkle treats untagged items as the
     /// default channel; a few feeds tag their stable releases too.
@@ -175,6 +177,7 @@ final class AppcastParser: NSObject, XMLParserDelegate {
         } else if elementName == "enclosure", parent == "item", current != nil,
                   attributes["sparkle:deltaFrom"] == nil {
             if let url = attributes["url"].flatMap(URL.init(string:)) { current?.downloadURL = url }
+            if let length = attributes["length"].flatMap(Int64.init), length > 0 { current?.downloadSize = length }
             if let version = attributes["sparkle:version"] { current?.version = version }
             if let short = attributes["sparkle:shortVersionString"] { current?.shortVersion = short }
             if let minimum = attributes["sparkle:minimumSystemVersion"] { current?.minimumSystemVersion = minimum }
