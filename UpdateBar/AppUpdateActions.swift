@@ -16,7 +16,7 @@ enum AppUpdateActions {
             NSWorkspace.shared.open(URL(string: "macappstore://apps.apple.com/updates")!)
         case .launchApp:
             if row.app.bundleIdentifier == Bundle.main.bundleIdentifier {
-                SelfUpdate.updater.performMenuAction()
+                SelfUpdate.checkNow()
                 return
             }
             let configuration = NSWorkspace.OpenConfiguration()

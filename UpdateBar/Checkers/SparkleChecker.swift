@@ -108,7 +108,7 @@ struct SparkleChecker: UpdateChecker {
             releaseNotes: item.notes?.plainTextFromHTML.nilIfEmpty,
             releaseNotesURL: item.releaseNotesURL,
             downloadURL: item.downloadURL,
-            action: app.hasSparkleEDKey ? .sparkleInstall : .launchApp,
+            action: app.hasSparkleEDKey && app.bundleIdentifier != SelfUpdate.bundleIdentifier ? .sparkleInstall : .launchApp,
             channel: item.isPrerelease ? item.channel : nil,
             downloadSize: item.downloadSize
         )

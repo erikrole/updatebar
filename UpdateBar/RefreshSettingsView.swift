@@ -84,9 +84,9 @@ struct RefreshSettingsView: View {
             }
 
             Section("Refresh updates") {
-                Toggle("Download Refresh updates automatically", isOn: $autoUpdate)
+                Toggle("Show Refresh updates automatically", isOn: $autoUpdate)
                 Toggle("Install Refresh updates on quit", isOn: $installOnQuit)
-                Button(SelfUpdate.menuState.title) { SelfUpdate.updater.performMenuAction() }
+                Button("Check for Refresh Updates…") { SelfUpdate.checkNow() }
             }
 
             if !managedApps.isEmpty {

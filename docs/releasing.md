@@ -18,51 +18,22 @@ script stops before archiving and explains what is missing.
 
 ## Local release
 
-Use a keychain profile created for `notarytool`:
+Commit the generated Xcode project, package resolution, release version and source. Stage a signed candidate or build the final notarized ZIP and appcast using an empty output directory.
 
 ```sh
-TEAM_ID="YOUR_TEAM_ID" \
-NOTARY_PROFILE="UpdateBar-notary" \
-./scripts/release-macos.sh
+TEAM_ID=T26T3G8C7Q ./scripts/release-macos.sh --stage
+TEAM_ID=T26T3G8C7Q NOTARY_PROFILE=offload-notary RELEASE_NOTES_FILE=/path/to/notes.md \
+  ./scripts/release-macos.sh --notarize
+./scripts/release-macos.sh --preflight /path/to/UpdateBar.app
 ```
 
-Or provide an App Store Connect API key directly:
-
-```sh
-TEAM_ID="YOUR_TEAM_ID" \
-NOTARY_KEY_ID="YOUR_KEY_ID" \
-NOTARY_ISSUER_ID="YOUR_ISSUER_ID" \
-NOTARY_PRIVATE_KEY_PATH="/path/to/AuthKey_KEYID.p8" \
-./scripts/release-macos.sh
-```
-
-The script generates a Release archive, exports Developer ID-signed
-`UpdateBar.app`, submits a ZIP to Apple's notary service, staples the ticket,
-and writes:
-
-```text
-.release/UpdateBar-0.1.1-arm64.zip
-.release/UpdateBar-0.1.1-arm64.zip.sha256
-```
+The script builds a committed source snapshot, verifies the freshly extracted signed ZIP and checks the Sparkle public key against the login Keychain. Sparkle’s EdDSA private key is in the login Keychain under **Private key for signing Sparkle updates** (account `ed25519`). Keep the mode-600 backup at `~/Code Support/Certificates/sparkle-eddsa-private-key` outside the repo. Restore it with Sparkle’s `generate_keys -f` and rerun preflight. Losing both the key and backup strands installed Sparkle copies.
 
 ## GitHub release
 
-There is currently no checked-in GitHub Actions release workflow. Publish the
-verified local ZIP and checksum with the GitHub CLI, targeting the exact source
-commit used for the build. Prepare release notes in a file, then stage a draft:
+Create a draft against the exact source tag. Upload the signed versioned ZIP, its checksum, the provenance manifest and `appcast.xml`. Include `UpdateBar.zip` with the same ZIP bytes for classic clients. Verify the uploaded asset digests before publishing the draft as latest. Verify the appcast at `releases/latest/download/appcast.xml` and the exact signed enclosure at its tag-specific URL after publication.
 
-```sh
-gh release create v0.1.1 /path/to/UpdateBar-0.1.1-arm64.zip \
-  /path/to/UpdateBar-0.1.1-arm64.zip.sha256 \
-  --repo erikrole/UpdateBar --target <build-commit-sha> \
-  --title 'UpdateBar 0.1.1' --notes-file /path/to/release-notes.md --draft
-```
-
-Verify the uploaded asset digest matches the local checksum, then publish:
-
-```sh
-gh release edit v0.1.1 --repo erikrole/UpdateBar --draft=false --latest
-```
+The 0.1.8 bridge preserves `com.erole.UpdateBar`, the app filename and Developer ID. Test build 10 against the final ZIP with the classic ReleaseCheck tool, then verify that the live app installs and relaunches build 11 and clears the classic startup receipt.
 
 Version 0.1.1 (build 3) was published on 2026-10-23 at
 https://github.com/erikrole/UpdateBar/releases/tag/v0.1.1. It requires Apple Silicon

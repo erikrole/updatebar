@@ -11,10 +11,10 @@ settings:
 packages:
   AppUpdater:
     url: https://github.com/erikrole/app-updater.git
-    revision: e40e410da1362a5fd4b88f5b479b34af9c530d5b
+    revision: c74432aaaf4cda60d541ff45968ae3e3db1f975b
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.10.0
+    exactVersion: 2.10.1
 targets:
   UpdateBar:
     type: application
@@ -24,13 +24,18 @@ targets:
       - path: docs/brand/UpdateBar.icon
     dependencies:
       - package: AppUpdater
+        product: AppUpdater
+      - package: AppUpdater
+        product: AppUpdaterSparkle
       - package: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.erole.UpdateBar
         PRODUCT_NAME: UpdateBar
-        MARKETING_VERSION: "0.1.7"
-        CURRENT_PROJECT_VERSION: "10"
+        MARKETING_VERSION: "0.1.8"
+        CURRENT_PROJECT_VERSION: "11"
+        SPARKLE_FEED_URL: "https://github.com/erikrole/UpdateBar/releases/latest/download/appcast.xml"
+        SPARKLE_PUBLIC_ED_KEY: "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E="
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: UpdateBar/Info.plist

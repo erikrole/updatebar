@@ -6,7 +6,7 @@ Interface convention: `UpdateBar/FamilyHeader.swift` is mirrored across all four
 
 Native Swift 6 macOS 27+ menu bar app. `project.yml` is the XcodeGen source of
 truth; regenerate the checked-in project after adding/removing Swift files.
-Sparkle is pinned to 2.10.0. Follow `docs/brand/FAMILY.md` for the shared native design language;
+Sparkle is pinned to 2.10.1. Follow `docs/brand/FAMILY.md` for the shared native design language;
 preserve the current compact AppKit popover and SwiftUI components.
 
 - Build/run: `./script/build_and_run.sh --verify`. This stops UpdateBar first;
@@ -58,4 +58,4 @@ reservation through relaunch and restore running state on upgrade failure.
 plus `TEST_RUNNER_UPDATEBAR_LIVE_BUNDLE_ID` and `TEST_RUNNER_UPDATEBAR_LIVE_CASK`.
 Use an empty `TEST_RUNNER_HOMEBREW_CACHE` to prove a fresh download.
 
-AppUpdater integration: `SelfUpdate.swift` owns the pinned package instance. Keep automatic checks Release-only and exclude tests/CLI helpers. Permit updater termination only after `isAwaitingRelaunch`, then retain host save/busy/restore guards. Never add a forced-exit fallback for these guards.
+Self-updates use Sparkle’s native prompt through `SelfUpdate.swift`. Keep automatic offers Release-only and exclude tests/CLI helpers. Route Refresh’s own update row back to the same Sparkle window. Keep the app and tool installer reservation through self-update preparation, and check it again before relaunch. Preserve opt-in install on ordinary quit.

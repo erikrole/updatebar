@@ -330,7 +330,9 @@ final class UpdateStore {
 
     /// Runs every update that installs in place (Homebrew and Sparkle), one at a time
     /// so brew doesn't lock against itself and installers don't compete.
-    var canInstallUpdates: Bool { runningActions.isEmpty }
+    var canInstallUpdates: Bool {
+        runningActions.isEmpty && !SelfUpdate.updater.isInstalling && !SelfUpdate.updater.isPreparingForApprovedQuit
+    }
 
     func updateAllInPlace() {
         AppUpdateActions.updateAllInPlace(self)

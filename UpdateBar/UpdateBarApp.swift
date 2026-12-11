@@ -59,7 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         button.imageHugsTitle = true
         button.font = NSFont.menuBarFont(ofSize: 0)
         statusItem = item
-        SelfUpdate.updater.hostView = item.button
         updateStatusItem()
     }
 
@@ -129,7 +128,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if !popover.isShown { togglePopover(nil) }
             return .terminateCancel
         }
-        SelfUpdate.updater.applyOnQuitIfReady()
+        if !SelfUpdate.isSystemQuit(), UserDefaults.standard.bool(forKey: SelfUpdate.installOnQuitKey),
+           SelfUpdate.updater.prepareForApprovedQuit(completion: { ready in
+               sender.reply(toApplicationShouldTerminate: ready)
+           }) {
+            return .terminateLater
+        }
         return .terminateNow
     }
 

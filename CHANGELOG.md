@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+
+- Refresh shows its own update, release notes and restart controls in Sparkle’s native window.
+- Self-updates wait for current app and tool installs, with optional installation on ordinary quit.
+
 ## Unreleased
 
 ### November 27 UI and UX pass

@@ -86,6 +86,13 @@ final class SparkleTests: XCTestCase {
         XCTAssertEqual(unsigned.action, .launchApp)
     }
 
+    func testRefreshOwnUpdateUsesItsNativePrompt() throws {
+        let item = AppcastItem(version: "11", shortVersion: "0.1.8")
+        let refresh = app(SelfUpdate.bundleIdentifier, short: "0.1.7", build: "10", edKey: true)
+        let update = try XCTUnwrap(SparkleChecker.update(for: refresh, item: item))
+        XCTAssertEqual(update.action, .launchApp)
+    }
+
     func testCurrentAppIsNotFlagged() throws {
         let items = AppcastParser.parse(Data(appcast.utf8))
         let best = try XCTUnwrap(SparkleChecker.newestCompatible(items, systemVersion: system))

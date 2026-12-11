@@ -1,47 +1,45 @@
 import AppKit
 import AppUpdater
-import Observation
+import AppUpdaterSparkle
 
-/// One updater for the lifetime of the host.
 @MainActor
 enum SelfUpdate {
-    @Observable final class MenuState {
-        var title = "Check for Refresh Updates…"
-        /// Mirrors `SelfUpdate.isPreparing` so SwiftUI redraws when it changes.
-        var isPreparing = false
-    }
-
-    static let menuState = MenuState()
-    static var busyReason: @MainActor @Sendable () -> String? = { nil }
-    static let updater: AppUpdater = {
-        let updater = AppUpdater(.init(
-            repository: "erikrole/UpdateBar", assetName: "UpdateBar.zip",
-            busyReason: { busyReason() }, postUpdate: .quiet,
-            autoInstall: { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true },
-            installOnQuit: { UserDefaults.standard.bool(forKey: installOnQuitKey) }
-        ))
-        updater.onStateChange = { _ in
-            let next = updater.menuTitle ?? "Check for Refresh Updates…"
-            if menuState.title != next { menuState.title = next }
-            let preparing = isPreparing
-            if menuState.isPreparing != preparing { menuState.isPreparing = preparing }
-        }
-        return updater
-    }()
-
-    /// The Settings switch; on unless turned off.
+    nonisolated static let bundleIdentifier = "com.erole.UpdateBar"
     nonisolated static let autoUpdateKey = "autoUpdate"
     nonisolated static let installOnQuitKey = "installUpdatesOnQuit"
 
-    static var isPreparing: Bool { updater.isInstalling && !updater.isAwaitingRelaunch }
+    static var busyReason: @MainActor () -> String? = { nil }
+    static let updater = StandardSparkleUpdater(
+        busyReason: { busyReason() },
+        onDeferred: { reason in
+            let alert = NSAlert()
+            alert.messageText = "Refresh can’t update yet"
+            alert.informativeText = reason
+            alert.runModal()
+        }
+    )
+
+    static var isPreparing: Bool {
+        updater.isPreparingForApprovedQuit || (updater.isInstalling && !updater.isAwaitingRelaunch)
+    }
 
     static func checkOnLaunch() {
         #if !DEBUG
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
-              NSClassFromString("XCTestCase") == nil else { return }
+              NSClassFromString("XCTestCase") == nil,
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return }
+        AppUpdater.finishClassicUpgrade(at: Bundle.main.bundleURL, version: version)
+        updater.allowsScheduledOffers = { UserDefaults.standard.object(forKey: autoUpdateKey) as? Bool ?? true }
         updater.checkOnLaunch()
         #endif
     }
 
     static func checkNow() { updater.checkNow() }
+
+    static func isSystemQuit() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              let reason = event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue else { return false }
+        return [kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown]
+            .map { OSType($0) }.contains(reason)
+    }
 }
