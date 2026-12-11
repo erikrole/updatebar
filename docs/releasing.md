@@ -35,6 +35,8 @@ Create a draft against the exact source tag. Upload the signed versioned ZIP, it
 
 The 0.1.8 bridge preserves `com.erole.UpdateBar`, the app filename and Developer ID. Test build 10 against the final ZIP with the classic ReleaseCheck tool, then verify that the live app installs and relaunches build 11 and clears the classic startup receipt.
 
+[Refresh 0.1.8](https://github.com/erikrole/updatebar/releases/tag/v0.1.8) shipped from `bfabfc7e4d972aa614f9f4a4bc55eaeba03d4bd5`. The Release suite reported 113 tests, five skipped and zero failures. Notarization `68d147de-2fd2-4895-b1ec-fd3a10689ef3` was accepted. Public build 10 installed and relaunched into the exact build 11, cleared its classic receipt, and passed Gatekeeper. The native Check for Refresh Updates action reported 0.1.8 up to date from the public appcast.
+
 Version 0.1.1 (build 3) was published on 2026-10-23 at
 https://github.com/erikrole/UpdateBar/releases/tag/v0.1.1. It requires Apple Silicon
 and macOS 27 or later. The tag points to `eec5fb77b98a1a72d62442a51a26e1b7299c2df3`.
