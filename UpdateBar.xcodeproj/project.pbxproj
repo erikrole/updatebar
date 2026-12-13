@@ -23,6 +23,7 @@
 		6B3926731703FCC9B2C70562 /* BackgroundCheckScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 999BB7684260B99E9E83F232 /* BackgroundCheckScheduler.swift */; };
 		6C0F9F8A24CBEDB2BE6A17F5 /* BrewRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E3C06A7F03F00F98D51AD2 /* BrewRunner.swift */; };
 		7713F5C1C6698DE268AB7D74 /* AppScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC5490F5D1A4740AD7E4C9F5 /* AppScanner.swift */; };
+		785305E030AEA8DEEBC8E46E /* MenuBarRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = E708A78735B1888A69874A66 /* MenuBarRule.swift */; };
 		7C555B6E94C4A2B753C9C722 /* RefreshSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87BB4444F0EB4C74CC0F73C /* RefreshSettingsView.swift */; };
 		7D45898A07738FCB87203CFA /* UpdateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F9FB943E6B1097D9891CC29 /* UpdateStore.swift */; };
 		82552BD5B21F5C03EBC3F02F /* FormulaChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE2514B9F5ED815B8D6C97B /* FormulaChecker.swift */; };
@@ -44,6 +45,7 @@
 		EDCE7B0C8C7BC458A092C2A4 /* FamilyHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DB06D774F4CC3A3F20224A /* FamilyHeader.swift */; };
 		F8D2F4DAECFB2715FDBC3DC8 /* GitHubChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDE61661C3E0639E4013F054 /* GitHubChecker.swift */; };
 		F91A72F5E9BA11B33F53F0D7 /* VersionComparatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC283181845BE799B947F3CF /* VersionComparatorTests.swift */; };
+		FDA6ECF36141E6A28D63C5A3 /* MenuBarRuleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F61DE16B14FCC97BDAA5718 /* MenuBarRuleTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -69,6 +71,7 @@
 		34F770E9F35D98E730CEFF7E /* UpdateBar.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = UpdateBar.icon; sourceTree = "<group>"; };
 		408036FC8E91C9B0B1EE2FBF /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		422767A185DF56A59314595D /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		4F61DE16B14FCC97BDAA5718 /* MenuBarRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarRuleTests.swift; sourceTree = "<group>"; };
 		56E3C06A7F03F00F98D51AD2 /* BrewRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrewRunner.swift; sourceTree = "<group>"; };
 		5EC1AC0E67191B83DB9BF0EE /* SelfUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfUpdate.swift; sourceTree = "<group>"; };
 		5EE2514B9F5ED815B8D6C97B /* FormulaChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormulaChecker.swift; sourceTree = "<group>"; };
@@ -93,6 +96,7 @@
 		DC283181845BE799B947F3CF /* VersionComparatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionComparatorTests.swift; sourceTree = "<group>"; };
 		DEBA8829BA9EE858A5B10E39 /* PKGInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PKGInstaller.swift; sourceTree = "<group>"; };
 		E2813803DB5200D8188CE526 /* AppUpdateActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateActions.swift; sourceTree = "<group>"; };
+		E708A78735B1888A69874A66 /* MenuBarRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarRule.swift; sourceTree = "<group>"; };
 		FDE61661C3E0639E4013F054 /* GitHubChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubChecker.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -159,6 +163,7 @@
 				64A96FB79FC2626CFE5783B8 /* BrewProgressTests.swift */,
 				2263EA0DD4F1E26D1047BF59 /* CheckerTests.swift */,
 				B12725A5806047291F2D99DE /* DMGInstallerLiveTests.swift */,
+				4F61DE16B14FCC97BDAA5718 /* MenuBarRuleTests.swift */,
 				DC283181845BE799B947F3CF /* VersionComparatorTests.swift */,
 			);
 			path = UpdateBarTests;
@@ -176,6 +181,7 @@
 				C0DB06D774F4CC3A3F20224A /* FamilyHeader.swift */,
 				C42B5DD1E98B6862FADDF21A /* Info.plist */,
 				734BE46E1EBD1A2D47AB2781 /* LaunchAtLoginController.swift */,
+				E708A78735B1888A69874A66 /* MenuBarRule.swift */,
 				422767A185DF56A59314595D /* Models.swift */,
 				DEBA8829BA9EE858A5B10E39 /* PKGInstaller.swift */,
 				A87BB4444F0EB4C74CC0F73C /* RefreshSettingsView.swift */,
@@ -299,6 +305,7 @@
 				45C7C2928EEAF34541769588 /* BrewProgressTests.swift in Sources */,
 				5269B7A5C5ADEF9370E4BD1D /* CheckerTests.swift in Sources */,
 				426EBB6FE833884CCD3C5805 /* DMGInstallerLiveTests.swift in Sources */,
+				FDA6ECF36141E6A28D63C5A3 /* MenuBarRuleTests.swift in Sources */,
 				F91A72F5E9BA11B33F53F0D7 /* VersionComparatorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -320,6 +327,7 @@
 				E4323703FF706CAF2AA431B8 /* HomebrewChecker.swift in Sources */,
 				E2A5852F2016B67F7F1EB3B3 /* IndexCache.swift in Sources */,
 				868E1AED293E6AB1424EFC2C /* LaunchAtLoginController.swift in Sources */,
+				785305E030AEA8DEEBC8E46E /* MenuBarRule.swift in Sources */,
 				AB920BADF055526840251AA1 /* Models.swift in Sources */,
 				04155D010051AA3A1FBEBAD6 /* PKGInstaller.swift in Sources */,
 				7C555B6E94C4A2B753C9C722 /* RefreshSettingsView.swift in Sources */,

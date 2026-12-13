@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     let store = UpdateStore()
     let launchAtLogin = LaunchAtLoginController()
+    /// Tweaks' opt-in "show Refresh only when updates are available" rule.
+    let menuBarRule = MenuBarRule(key: "menuBarRefresh")
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var outsideClickMonitor: Any?
@@ -42,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         configurePopover()
         configureStatusItem()
         observeStore()
+        observeMenuBarRule()
         store.start()
         SelfUpdate.busyReason = { [weak self] in
             self?.store.runningActions.isEmpty == false ? "Wait for app and tool updates to finish before updating Refresh." : nil
@@ -84,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     @objc private func popoverDidClose(_ notification: Notification) {
         removeOutsideClickMonitor()
+        menuBarRule.revealed = false
+        updateStatusItemVisibility()
     }
 
     private func configurePopover() {
@@ -117,6 +122,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    private func observeMenuBarRule() {
+        withObservationTracking {
+            _ = menuBarRule.isConditional
+            _ = menuBarRule.revealed
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.updateStatusItemVisibility()
+                self.observeMenuBarRule()
+            }
+        }
+    }
+
+    /// With Tweaks' rule on, the item shows only while updates are pending. It stays while
+    /// the popover is open or an install runs, since both anchor to or report through it.
+    /// `isVisible` persists across launches, so the state is set explicitly every time.
+    private func updateStatusItemVisibility() {
+        guard let statusItem else { return }
+        let hasWork = Self.statusItemHasWork(pendingCount: store.pendingCount, installing: !store.runningActions.isEmpty, popoverShown: popover.isShown)
+        let visible = menuBarRule.shouldShow(hasWork: hasWork)
+        if statusItem.isVisible != visible { statusItem.isVisible = visible }
+    }
+
+    nonisolated static func statusItemHasWork(pendingCount: Int, installing: Bool, popoverShown: Bool) -> Bool {
+        pendingCount > 0 || installing || popoverShown
+    }
+
+    /// Opening Refresh again (Finder, Spotlight) while the rule hides the item shows it
+    /// with the popover. Otherwise keeps the original behavior.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard statusItem?.isVisible == false else { return true }
+        showPopover()
+        return false
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !SelfUpdate.isPreparing else {
             store.banner = UpdateStore.Banner(text: "Refresh is preparing an update. Wait for it to finish before quitting.", isWarning: true)
@@ -144,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func updateStatusItem() {
+        updateStatusItemVisibility()
         guard let button = statusItem?.button else { return }
         let count = store.pendingCount
         let summary = "Refresh: \(store.statusSummary)"
@@ -241,7 +282,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func showPopover() {
-        guard let button = statusItem?.button, !popover.isShown else { return }
+        // The popover anchors to the status button, so a hidden item is revealed first and
+        // the popover opens once the menu bar has placed it.
+        if statusItem?.isVisible == false {
+            menuBarRule.revealed = true
+            updateStatusItemVisibility()
+            Task { @MainActor in
+                for _ in 0..<25 where statusItem?.button?.window == nil {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                guard statusItem?.button?.window != nil else {
+                    menuBarRule.revealed = false
+                    updateStatusItemVisibility()
+                    return
+                }
+                showPopover()
+            }
+            return
+        }
+        guard let button = statusItem?.button, button.window != nil, !popover.isShown else { return }
         store.checkIfStale()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // An agent app has to activate before the popover can take ⌘R, ⌘, and ⌘Q.
