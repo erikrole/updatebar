@@ -2,7 +2,7 @@
 
 Formerly **UpdateBar**. Part of the **Expand · Monitor · Remote · Refresh** Mac utility family.
 See the [shared design language](docs/brand/FAMILY.md) for naming, icons and native UI conventions.
-In **Tweaks → General → Menu bar**, enable the Refresh rule to show its icon only for pending updates or active installs. Reopen Refresh from Spotlight to check manually while hidden.
+In **Tweaks → General → Menu bar**, enable the Refresh rule to show its icon only for updates Refresh can install or active installs; self-updating apps that only offer Open don’t keep it visible. Reopen Refresh from Spotlight to check manually while hidden.
 
 
 The shared interface is implemented and installed locally as **0.1.5 (8)**.

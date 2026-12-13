@@ -159,6 +159,10 @@ final class UpdateStore {
     /// What the menu bar count shows: app updates plus new releases of your tools.
     var pendingCount: Int { rows.count + newReleaseTools.count }
 
+    /// Updates Refresh can act on itself. Self-updating apps that only offer "Open" are
+    /// excluded, so Tweaks' conditional menu bar rule doesn't keep the item up for them.
+    var actionableCount: Int { rows.filter { $0.update.action != .launchApp }.count + newReleaseTools.count }
+
     var statusSummary: String {
         if let toolRun { return toolRun.summary }
         if let appBatch, appBatch.total > 1 {

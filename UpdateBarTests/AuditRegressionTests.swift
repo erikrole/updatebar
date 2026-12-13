@@ -320,6 +320,19 @@ final class StoreRegressionTests: XCTestCase {
         return value
     }
 
+    func testOpenOnlyUpdatesDoNotCountAsActionable() async {
+        var result = snapshot()
+        let app = InstalledApp(bundleIdentifier: "test.Browser", name: "Browser", url: URL(filePath: "/tmp/Browser.app"), shortVersion: "1", buildVersion: nil, sparkleFeedURL: nil, hasAppStoreReceipt: false)
+        result.apps.append(app)
+        result.result.updates.append(AvailableUpdate(bundleIdentifier: app.id, source: .homebrew, version: "2", comparableVersion: "2", releaseDate: nil, releaseNotes: nil, releaseNotesURL: nil, downloadURL: nil, action: .launchApp))
+        let snapshot = result
+        let store = UpdateStore(defaults: preferences(), collect: { _, _, _ in snapshot })
+        await store.checkNow(notify: false)
+        // The badge still lists the Open-only row; the conditional menu bar rule ignores it.
+        XCTAssertEqual(store.pendingCount, 3)
+        XCTAssertEqual(store.actionableCount, 2)
+    }
+
     func testUpdateAllExcludesInteractivePackages() async {
         let result = packageSnapshot(), checks = Counter()
         let refreshed = expectation(description: "refreshed")

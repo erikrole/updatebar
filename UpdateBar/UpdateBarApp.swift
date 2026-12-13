@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // activity directly as well.
             _ = store.statusSummary
             _ = store.pendingCount
+            _ = store.actionableCount
             _ = store.runningActions
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -135,12 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// With Tweaks' rule on, the item shows only while updates are pending. It stays while
+    /// With Tweaks' rule on, the item shows only while Refresh can install an update itself;
+    /// "Open"-only rows for self-updating apps don't count. It stays while
     /// the popover is open or an install runs, since both anchor to or report through it.
     /// `isVisible` persists across launches, so the state is set explicitly every time.
     private func updateStatusItemVisibility() {
         guard let statusItem else { return }
-        let hasWork = Self.statusItemHasWork(pendingCount: store.pendingCount, installing: !store.runningActions.isEmpty, popoverShown: popover.isShown)
+        let hasWork = Self.statusItemHasWork(pendingCount: store.actionableCount, installing: !store.runningActions.isEmpty, popoverShown: popover.isShown)
         let visible = menuBarRule.shouldShow(hasWork: hasWork)
         if statusItem.isVisible != visible { statusItem.isVisible = visible }
     }
