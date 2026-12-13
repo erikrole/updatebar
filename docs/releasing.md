@@ -37,6 +37,8 @@ The 0.1.8 bridge preserves `com.erole.UpdateBar`, the app filename and Developer
 
 [Refresh 0.1.8](https://github.com/erikrole/updatebar/releases/tag/v0.1.8) shipped from `bfabfc7e4d972aa614f9f4a4bc55eaeba03d4bd5`. The Release suite reported 113 tests, five skipped and zero failures. Notarization `68d147de-2fd2-4895-b1ec-fd3a10689ef3` was accepted. Public build 10 installed and relaunched into the exact build 11, cleared its classic receipt, and passed Gatekeeper. The native Check for Refresh Updates action reported 0.1.8 up to date from the public appcast.
 
+[Refresh 0.1.9](https://github.com/erikrole/updatebar/releases/tag/v0.1.9) (build 12) shipped on 2026-12-13 from `db05e98b0343820bbc17cc907c86ca415881060e`. Debug suite: 119 tests, five skipped, zero failures. Notarization `28e60201-f547-4f80-90e8-320711f44540` was accepted; uploaded asset digests matched local files, and `releases/latest/download/appcast.xml` serves 0.1.9 (12). Installed over 0.1.8 in /Applications, passed Gatekeeper, and launched with the item hidden under Tweaks' rule while only Open-only updates were pending.
+
 Version 0.1.1 (build 3) was published on 2026-10-23 at
 https://github.com/erikrole/UpdateBar/releases/tag/v0.1.1. It requires Apple Silicon
 and macOS 27 or later. The tag points to `eec5fb77b98a1a72d62442a51a26e1b7299c2df3`.
