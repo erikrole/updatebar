@@ -378,7 +378,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.erole.UpdateBar;
 				PRODUCT_NAME = UpdateBar;
 				SDKROOT = macosx;
-				SPARKLE_FEED_URL = "https://github.com/erikrole/UpdateBar/releases/latest/download/appcast.xml";
+				SPARKLE_FEED_URL = "https://github.com/erikrole/updatebar/releases/latest/download/appcast.xml";
 				SPARKLE_PUBLIC_ED_KEY = "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E=";
 			};
 			name = Debug;
@@ -565,7 +565,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.erole.UpdateBar;
 				PRODUCT_NAME = UpdateBar;
 				SDKROOT = macosx;
-				SPARKLE_FEED_URL = "https://github.com/erikrole/UpdateBar/releases/latest/download/appcast.xml";
+				SPARKLE_FEED_URL = "https://github.com/erikrole/updatebar/releases/latest/download/appcast.xml";
 				SPARKLE_PUBLIC_ED_KEY = "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E=";
 			};
 			name = Release;
