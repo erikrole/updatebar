@@ -1,11 +1,6 @@
 # Changelog
 
-## 0.1.8
-
-- Refresh shows its own update, release notes and restart controls in Sparkle’s native window.
-- Self-updates wait for current app and tool installs, with optional installation on ordinary quit.
-
-## Unreleased
+## 0.1.10
 
 ### Smart, fast, proactive
 - **Automatic updates** (Settings > Automatic updates, off by default): Refresh updates apps while they are closed, and again shortly after you quit one. It never quits an app to do it, and installs only the version the check found. Betas, major versions, apps another account installed, versions you skipped in the app itself, Low Power Mode and metered networks wait. A shutdown or restart is held up only for an app that is being replaced at that moment. A failing update is tried at most three times, a day apart. Apps can be left out one by one.
@@ -19,6 +14,13 @@
 - Updates whose release notes mention a security fix are labelled and listed first. The list separates updates Refresh can finish from ones that end in another app.
 - Refresh reads the app back after installing and says so if the version didn't change. An app that updated itself in the meantime is left as it is.
 - Fixed: a cask version that appends the build number (OneDrive) no longer looks like an update.
+
+## 0.1.8
+
+- Refresh shows its own update, release notes and restart controls in Sparkle’s native window.
+- Self-updates wait for current app and tool installs, with optional installation on ordinary quit.
+
+## Unreleased
 
 ### November 27 UI and UX pass
 - Row messages are neutral; only errors get an orange symbol (with a Copy button). Status green/orange now colours symbols, not caption text.

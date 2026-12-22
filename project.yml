@@ -32,8 +32,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.erole.UpdateBar
         PRODUCT_NAME: UpdateBar
-        MARKETING_VERSION: "0.1.9"
-        CURRENT_PROJECT_VERSION: "12"
+        MARKETING_VERSION: "0.1.10"
+        CURRENT_PROJECT_VERSION: "13"
         SPARKLE_FEED_URL: "https://github.com/erikrole/updatebar/releases/latest/download/appcast.xml"
         SPARKLE_PUBLIC_ED_KEY: "xqTo8RqqqsmWiULqu+mFk/D0Tbi4Vy51ff68KMTF63E="
         ENABLE_HARDENED_RUNTIME: YES
