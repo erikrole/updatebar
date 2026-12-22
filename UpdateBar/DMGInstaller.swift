@@ -18,7 +18,7 @@ enum DMGInstaller {
 
     @MainActor
     static func install(
-        _ app: InstalledApp, from url: URL, expectedTeamID: String? = nil, progress: @escaping @MainActor (String) -> Void
+        _ app: InstalledApp, from url: URL, expectedTeamID: String? = nil, options: InstallOptions = InstallOptions(), progress: @escaping @MainActor (String) -> Void
     ) async -> Outcome {
         let name = app.name
         let destination = app.url
@@ -46,9 +46,10 @@ enum DMGInstaller {
             let work = fm.temporaryDirectory.appending(path: "UpdateBar-\(UUID().uuidString)")
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: work) }
-            let (temp, response) = try await download(url) { fraction in
-                Task { @MainActor in progress("Downloading \(name)… \(Int(fraction * 100))%") }
+            let (temp, response) = try await ArchiveDownloads.shared.download(url) { fraction in
+                progress("Downloading \(name)… \(Int(fraction * 100))%")
             }
+            defer { try? fm.removeItem(at: temp) }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 throw Failure(message: "Download failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)).")
             }
@@ -91,6 +92,9 @@ enum DMGInstaller {
             await release()
             if let copyError { throw copyError }
             try await verify(stage, bundleIdentifier: app.bundleIdentifier, teamID: teamID, installedVersion: app.shortVersion)
+            if let approved = options.approvedUpdate, let offered = AppScanner.readApp(at: stage), !isApproved(offered, by: approved) {
+                throw Failure(message: InstallOptions.versionChanged)
+            }
             _ = try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stage.path])
 
             // Re-check now: the app may have been opened or closed during the download.
@@ -98,9 +102,19 @@ enum DMGInstaller {
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleIdentifier)
                 .filter { $0.bundleURL?.standardizedFileURL == destination.standardizedFileURL }
             let wasRunning = !running.isEmpty
+            if !options.mayQuitApp, wasRunning || AppEnvironment.isInUse(app) { throw Failure(message: InstallOptions.appInUse) }
+            try refuseIfNoLongerNewer(stage, than: destination, scanned: app)
+            options.willReplace()
             if wasRunning {
                 progress("Waiting for \(name) to quit…")
                 try await quit(running)
+                // Many apps install their own update as they quit.
+                do {
+                    try refuseIfNoLongerNewer(stage, than: destination, scanned: app)
+                } catch {
+                    _ = try? await NSWorkspace.shared.openApplication(at: destination, configuration: NSWorkspace.OpenConfiguration())
+                    throw error
+                }
             }
 
             progress("Installing…")
@@ -136,6 +150,20 @@ enum DMGInstaller {
             if let staged { try? fm.removeItem(at: staged) }
             return .failure(error.localizedDescription)
         }
+    }
+
+    /// "Latest" links can move on to a newer release, even a major one, before the source that lists them.
+    static func isApproved(_ offered: InstalledApp, by update: AvailableUpdate) -> Bool {
+        !VersionComparator.isNewer(offered.displayVersion, than: update.version)
+            || VersionComparator.isSameRelease(update.version, build: offered.buildVersion, of: offered.displayVersion)
+    }
+
+    /// The app may have updated itself during the download. Never replace that with the same or an older version.
+    private static func refuseIfNoLongerNewer(_ stage: URL, than destination: URL, scanned: InstalledApp) throws {
+        guard let current = AppScanner.readApp(at: destination), !current.hasSameVersion(as: scanned),
+              let staged = AppScanner.readApp(at: stage),
+              !VersionComparator.isNewer(staged.displayVersion, than: current.displayVersion) else { return }
+        throw Failure(message: "\(scanned.name) updated itself to \(current.displayVersion) in the meantime, so nothing was replaced.")
     }
 
     /// The app at the top level of the folder, or one folder down (zips often wrap it), preferring the installed name.
@@ -268,22 +296,4 @@ enum DMGInstaller {
             return output
         }.value
     }
-}
-
-/// Downloads with progress. `URLSession.download(from:)` reports none, which leaves a 100 MB download looking stuck.
-private func download(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (URL, URLResponse) {
-    let observer = DownloadObserver(progress: progress)
-    return try await URLSession.shared.download(from: url, delegate: observer)
-}
-
-private final class DownloadObserver: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    let progress: @Sendable (Double) -> Void
-    private var last = -1
-    init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        let percent = Int(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) * 100)
-        if percent != last, percent % 5 == 0 { last = percent; progress(Double(percent) / 100) }
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }

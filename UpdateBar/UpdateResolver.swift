@@ -38,7 +38,8 @@ enum UpdateResolver {
             rows.append(AppUpdate(
                 app: app,
                 update: chosen,
-                alsoReportedBy: sorted.map(\.source).filter { $0 != chosen.source }
+                alsoReportedBy: sorted.map(\.source).filter { $0 != chosen.source },
+                isSecurityFix: chosen.mentionsSecurityFix
             ))
         }
         return rows.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }

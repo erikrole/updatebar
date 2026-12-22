@@ -1,7 +1,7 @@
 import Foundation
 
 /// An outdated Homebrew formula (a command-line tool or library).
-struct ToolUpdate: Identifiable, Hashable, Sendable {
+struct ToolUpdate: Identifiable, Hashable, Codable, Sendable {
     let name: String
     let installedVersion: String
     let latestVersion: String
@@ -65,7 +65,7 @@ struct FormulaChecker: Sendable {
     private func evaluated(installed: [String: Installed]) async throws -> (tools: [ToolUpdate], failures: [CheckFailure]) {
         let snapshot = try await Self.decodedIndex.load(from: index) { try Self.decode($0) }
         let pinned = Self.pinnedFormulae(in: pinnedFolders)
-        let failures = snapshot.warning.map { [CheckFailure(source: .homebrew, subject: "Command-line tools", message: $0)] } ?? []
+        let failures = snapshot.warning.map { [CheckFailure(source: .homebrew, subject: "Command-line tools", message: $0, answered: true)] } ?? []
         return (Self.evaluate(installed: installed, formulae: snapshot.value, pinned: pinned), failures)
     }
 

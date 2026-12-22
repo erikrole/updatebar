@@ -68,7 +68,10 @@ enum PKGInstaller {
             guard url.scheme == "https" else { throw Failure(message: "The download isn't served over https.") }
 
             progress("Downloading \(name)…")
-            let (temp, response) = try await URLSession.shared.download(from: url)
+            let (temp, response) = try await ArchiveDownloads.shared.download(url) { fraction in
+                progress("Downloading \(name)… \(Int(fraction * 100))%")
+            }
+            defer { try? fm.removeItem(at: temp) }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200, response.url?.scheme == "https" else {
                 throw Failure(message: "Download failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)).")
             }

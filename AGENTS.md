@@ -27,6 +27,18 @@ host). Fetch (com.erole.Fetch) vs the `fetch-app` FTP client is the regression c
 Own `com.erole.*` apps are checked at `erikrole/<Name>`, then `erikrole/<name>-releases` (private source,
 public releases: Fetch, Offload).
 
+Results outlive a check: `CheckArchive` saves them (only the menu bar app passes one to `start`), `UpdateReconciler`
+compares them with disk without the network, and `carryingForward` fills in for failed sources. Give each `CheckFailure`
+its `affected` bundle IDs, and `answered: true` when a cached copy still answered. Installs may start during a check;
+`UpdateCheckCycle.resolve` keeps reserved rows, and every install ends with a follow-up pass.
+
+Automatic updates (`AutomaticUpdates.swift`, off by default) go through the same reservation with
+`InstallOptions.mayQuitApp == false`. Every installer must recheck that the app is closed right before replacing it and
+return `InstallOptions.appInUse` if it isn't. Never let this path quit an app, ask for a password, or take betas or major
+versions. `approvedUpdate` is the only version it may install (else `InstallOptions.versionChanged`), and installers call
+`willReplace()` right before touching the installed app: until then a system shutdown may stop the batch. Views read
+`store.openApps`; `runningAppsChanged()` updates it. Tests inject `store.environment`, `store.scan` and `store.settleDelay`; leave `store.downloads` nil.
+
 Own-app GitHub releases with a `.dmg` (preferred) or app `.zip` asset (AppUpdater apps; never UpdateBar itself) install in place (`DMGInstaller`: download, mount, codesign/Team ID T26T3G8C7Q/spctl check,
 quit, swap with backup, relaunch). Casks for apps Homebrew doesn't own (e.g. Claude) with a .dmg/.zip download install in place the same way, verified against the
 installed app's own Team ID (`archiveInstall`); .pkg casks (`pkgInstall`) download over https into `~/Library/Caches/UpdateBar/pkg`, verify `pkgutil --check-signature` (Developer ID

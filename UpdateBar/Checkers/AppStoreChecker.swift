@@ -20,7 +20,8 @@ struct AppStoreChecker: UpdateChecker {
                 let lookups = try await lookup(batch.map(\.bundleIdentifier))
                 result.merge(Self.evaluate(batch, lookups: lookups))
             } catch {
-                result.failures.append(CheckFailure(source: .appStore, subject: "App Store", message: error.localizedDescription))
+                result.failures.append(CheckFailure(source: .appStore, subject: "App Store", message: error.localizedDescription,
+                                                    affected: Set(batch.map(\.bundleIdentifier))))
             }
         }
         return result

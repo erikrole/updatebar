@@ -33,7 +33,7 @@ struct HomebrewChecker: UpdateChecker {
         let installed = Self.installedCasks(in: caskrooms)
         var result = Self.evaluate(apps, casks: snapshot.value, installed: installed)
         if let warning = snapshot.warning {
-            result.failures.append(CheckFailure(source: .homebrew, subject: "Homebrew", message: warning))
+            result.failures.append(CheckFailure(source: .homebrew, subject: "Homebrew", message: warning, answered: true))
         }
         return result
     }
@@ -302,7 +302,7 @@ struct HomebrewChecker: UpdateChecker {
             if brewInstalled { result.cover(app.bundleIdentifier, by: .homebrew) }
 
             let appIsBehind = VersionComparator.isNewer(caskVersion, than: app.displayVersion)
-                && (app.buildVersion.map { !$0.isEmpty && caskVersion == VersionComparator.normalize($0) } != true)
+                && !VersionComparator.isSameRelease(caskVersion, build: app.buildVersion, of: app.displayVersion)
             guard appIsBehind else { continue }
             if !brewInstalled, !plausiblySameScheme(caskVersion, app.displayVersion) { continue }
 

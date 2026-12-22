@@ -57,7 +57,7 @@ struct UpdateBarView: View {
                              statusSymbol: statusSymbol,
                              statusColor: store.failures.isEmpty || isBusy ? .secondary : .orange)
                 Button {
-                    Task { await store.checkNow() }
+                    store.checkNowByHand()
                 } label: {
                     if store.isChecking {
                         ProgressView().controlSize(.small)
@@ -111,12 +111,8 @@ struct UpdateBarView: View {
 
     /// Apps that Update all will ask to quit and then reopen.
     private var appsUpdateAllReopens: [String] {
-        let running = runningBundleIDs
-        return store.rows.filter { $0.installsInPlace && $0.quitsRunningApp && running.contains($0.id) }.map(\.app.name)
-    }
-
-    private var runningBundleIDs: Set<String> {
-        Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let open = store.openApps
+        return store.readyRows.filter { $0.quitsRunningApp && open.identifiers.contains($0.id) }.map(\.app.name)
     }
 
     private var footer: some View {
@@ -141,7 +137,7 @@ struct UpdateBarView: View {
                     store.updateAllInPlace()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!store.canInstallUpdates || store.isChecking)
+                .disabled(!store.canInstallUpdates)
                 .help(updateAllHelp)
             }
             Button("Quit") { NSApp.terminate(nil) }
@@ -167,7 +163,6 @@ struct UpdateBarView: View {
     /// Why install buttons are disabled, for their tooltips.
     private var blockedReason: String? {
         if !store.canInstallUpdates { return "Wait for the current update to finish" }
-        if store.isChecking { return "Wait for the current check to finish" }
         return nil
     }
 
@@ -184,27 +179,14 @@ struct UpdateBarView: View {
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0 }
             } else {
                 VStack(spacing: 0) {
-                    let running = runningBundleIDs
-                    ForEach(store.rows) { row in
-                        UpdateRow(
-                            row: row,
-                            isExpanded: expanded == row.id,
-                            state: rowState(row),
-                            isAppRunning: running.contains(row.id),
-                            blockedReason: row.requiresInstallerReservation ? blockedReason : nil,
-                            message: store.actionMessages[row.id],
-                            messageIsError: store.failedActions.contains(row.id),
-                            toggle: {
-                                withAnimation(motion) { expanded = expanded == row.id ? nil : row.id }
-                            },
-                            perform: { store.perform(row) },
-                            skip: { store.skip(row) },
-                            snooze: { store.snooze(row) },
-                            ignore: { store.ignore(row) }
-                        )
-                        .transition(.opacity)
-                        Divider().padding(.leading, PopoverMetrics.textInset)
-                    }
+                    let open = store.openApps
+                    let ready = store.readyRows, handoff = store.handoffRows
+                    // One kind of update needs no heading; the buttons already say what they do.
+                    let showsHeadings = !ready.isEmpty && !handoff.isEmpty
+                    if showsHeadings { sectionHeading("Ready to update") }
+                    ForEach(ready) { updateRow($0, open: open) }
+                    if showsHeadings { sectionHeading("Needs you to finish") }
+                    ForEach(handoff) { updateRow($0, open: open) }
                     if !store.requestedTools.isEmpty || !store.dependencyTools.isEmpty {
                         toolsSection
                     }
@@ -224,6 +206,60 @@ struct UpdateBarView: View {
         }
         // Short lists keep the popover short; long ones (and expanded failures) scroll.
         .frame(height: listHeight == 0 ? PopoverMetrics.emptyStateHeight : min(listHeight, PopoverMetrics.maxListHeight))
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PopoverMetrics.gutter)
+            .padding(.top, 12)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func updateRow(_ row: AppUpdate, open: OpenApps) -> some View {
+        UpdateRow(
+            row: row,
+            isExpanded: expanded == row.id,
+            state: rowState(row),
+            isAppRunning: open.identifiers.contains(row.id),
+            blockedReason: row.requiresInstallerReservation ? blockedReason : nil,
+            message: store.actionMessages[row.id],
+            messageIsError: store.failedActions.contains(row.id),
+            automatic: automaticState(row, open: open),
+            toggle: {
+                withAnimation(motion) { expanded = expanded == row.id ? nil : row.id }
+            },
+            perform: { store.perform(row) },
+            skip: { store.skip(row) },
+            snooze: { store.snooze(row) },
+            ignore: { store.ignore(row) },
+            setUpdateOnQuit: { store.setUpdateOnQuit($0, for: row) },
+            setAutomatic: { store.setAutomaticUpdates($0, for: row.id) }
+        )
+        .transition(.opacity)
+        Divider().padding(.leading, PopoverMetrics.textInset)
+    }
+
+    private func automaticState(_ row: AppUpdate, open: OpenApps) -> UpdateRow.Automatic {
+        let waits = store.isMarkedForQuit(row)
+        var state = UpdateRow.Automatic(
+            isOn: store.updatesAutomatically && row.installsInPlace,
+            isExcluded: store.automaticExclusions.contains(row.id),
+            updatesOnQuit: waits,
+            canUpdateOnQuit: store.canUpdateOnQuit(row)
+        )
+        let afterQuit = open.hasOnlyHelper(of: row.app)
+            ? "Updates once its background helper closes" : AutomaticUpdatePolicy.Hold.inUse.explanation
+        if waits {
+            state.note = afterQuit
+        } else if state.isOn, case let .hold(reason) = AutomaticUpdates.decision(for: row, open: open, store: store) {
+            state.note = reason == .inUse ? afterQuit : reason.explanation
+            state.isWaitingForQuit = reason == .inUse
+        }
+        return state
     }
 
     private func rowState(_ row: AppUpdate) -> UpdateRow.State {
@@ -442,6 +478,17 @@ private struct RowMessage: View {
 private struct UpdateRow: View {
     enum State: Equatable { case idle, queued, active, openedInInstaller }
 
+    /// How automatic updates treat this row.
+    struct Automatic: Equatable {
+        var isOn = false
+        var isExcluded = false
+        var updatesOnQuit = false
+        var canUpdateOnQuit = false
+        /// Refresh will install it at the next quit without being asked.
+        var isWaitingForQuit = false
+        var note: String?
+    }
+
     let row: AppUpdate
     let isExpanded: Bool
     let state: State
@@ -450,11 +497,14 @@ private struct UpdateRow: View {
     let blockedReason: String?
     let message: String?
     let messageIsError: Bool
+    let automatic: Automatic
     let toggle: () -> Void
     let perform: () -> Void
     let skip: () -> Void
     let snooze: () -> Void
     let ignore: () -> Void
+    let setUpdateOnQuit: (Bool) -> Void
+    let setAutomatic: (Bool) -> Void
 
     @SwiftUI.State private var showsFullNotes = false
 
@@ -466,10 +516,19 @@ private struct UpdateRow: View {
                 AppIcon(app: row.app)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.app.name)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
-                        .help(row.app.name)
+                    HStack(spacing: 4) {
+                        Text(row.app.name)
+                            .font(.body.weight(.medium))
+                            .lineLimit(1)
+                            .help(row.app.name)
+                        if row.isSecurityFix {
+                            Label("Security", systemImage: "lock.shield")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                                .help("The release notes mention a security fix")
+                        }
+                    }
                     Text("\(versionLine) · \(row.update.source.label)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -503,6 +562,11 @@ private struct UpdateRow: View {
 
             if let message {
                 RowMessage(text: message, isError: messageIsError)
+                    .padding(.leading, PopoverMetrics.detailInset)
+            } else if let note = automatic.note, state == .idle {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .padding(.leading, PopoverMetrics.detailInset)
             }
 
@@ -543,6 +607,16 @@ private struct UpdateRow: View {
 
     @ViewBuilder
     private var contextMenu: some View {
+        if offersUpdateOnQuit {
+            Button(updateOnQuitTitle) { setUpdateOnQuit(!automatic.updatesOnQuit) }.disabled(isBusy)
+        }
+        if automatic.isOn {
+            Button(automatic.isExcluded ? "Update Automatically" : "Don’t Update Automatically") {
+                setAutomatic(automatic.isExcluded)
+            }
+            .disabled(isBusy)
+        }
+        if offersUpdateOnQuit || automatic.isOn { Divider() }
         Button("Skip \(row.update.version)", action: skip).disabled(isBusy)
         Button("Remind Me in a Week", action: snooze).disabled(isBusy)
         Button("Ignore \(row.app.name)", action: ignore).disabled(isBusy)
@@ -566,7 +640,17 @@ private struct UpdateRow: View {
 
     private var accessibilityDescription: String {
         let channel = row.update.channel.map { " \($0)" } ?? ""
-        return "\(row.app.name), \(row.app.displayVersion) to \(row.update.version)\(channel), from \(row.update.source.label)"
+        let security = row.isSecurityFix ? ", security fix" : ""
+        return "\(row.app.name), \(row.app.displayVersion) to \(row.update.version)\(channel)\(security), from \(row.update.source.label)"
+    }
+
+    /// For an open app: get the update without being interrupted now.
+    private var offersUpdateOnQuit: Bool {
+        automatic.updatesOnQuit || (willReopen && automatic.canUpdateOnQuit && !automatic.isWaitingForQuit)
+    }
+
+    private var updateOnQuitTitle: String {
+        automatic.updatesOnQuit ? "Don’t Update When I Quit It" : "Update When I Quit It"
     }
 
     private var willReopen: Bool { isAppRunning && row.quitsRunningApp }
@@ -636,6 +720,22 @@ private struct UpdateRow: View {
                 Text("Also listed on \(row.alsoReportedBy.map(\.label).joined(separator: ", ")).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            if offersUpdateOnQuit {
+                Button(automatic.updatesOnQuit ? "Don’t update when I quit it" : "Update when I quit it") {
+                    setUpdateOnQuit(!automatic.updatesOnQuit)
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .disabled(isBusy)
+            }
+            if automatic.isOn {
+                Button(automatic.isExcluded ? "Update automatically" : "Don’t update automatically") {
+                    setAutomatic(automatic.isExcluded)
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .disabled(isBusy)
             }
             HStack(spacing: 12) {
                 Button("Skip this version", action: skip)

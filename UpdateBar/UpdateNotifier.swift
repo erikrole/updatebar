@@ -28,17 +28,29 @@ enum UpdateNotifier {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
 
-    static func notifyAboutNewUpdates(_ store: UpdateStore) {
-        let pending: [(id: String, name: String)] = store.rows.map { ($0.update.id, $0.app.name) }
-            + store.newReleaseTools.map { ($0.notificationID, $0.name) }
-        let freshTools = store.newReleaseTools.filter { !store.notifiedUpdateIDs.contains($0.notificationID) }
-        let fresh = store.rows.filter { !store.notifiedUpdateIDs.contains($0.update.id) }
-        let pendingIDs = Set(pending.map(\.id))
-        let hadPriorNotifications = !store.notifiedUpdateIDs.isEmpty
-        store.notifiedUpdateIDs.formUnion(pendingIDs)
+    /// What hasn't been announced yet, recorded as announced. Updates about to install themselves are left out of
+    /// both: they are reported when done, and if one fails the next check announces it.
+    static func takeUnannounced(_ store: UpdateStore) -> (apps: [AppUpdate], tools: [ToolUpdate]) {
+        let open = store.updatesAutomatically ? store.environment.openApps() : OpenApps()
+        let rows = (store.readyRows + store.handoffRows).filter { row in
+            // Being installed right now. The check after it announces the update if that fails.
+            if store.runningActions.contains(row.id) { return false }
+            return !store.updatesAutomatically || AutomaticUpdates.decision(for: row, open: open, store: store) != .install
+        }
+        let known = store.notifiedUpdateIDs
+        let pending = Set(store.rows.map(\.update.id) + store.newReleaseTools.map(\.notificationID))
         // Keep the memory small: only IDs still pending matter.
-        store.notifiedUpdateIDs.formIntersection(pendingIDs)
+        store.notifiedUpdateIDs = known
+            .union(rows.map(\.update.id)).union(store.newReleaseTools.map(\.notificationID))
+            .intersection(pending)
         store.defaults.set(Array(store.notifiedUpdateIDs), forKey: UpdateStore.Keys.notified)
+        return (rows.filter { !known.contains($0.update.id) }, store.newReleaseTools.filter { !known.contains($0.notificationID) })
+    }
+
+    static func notifyAboutNewUpdates(_ store: UpdateStore) {
+        let pendingIDs = Set(store.rows.map(\.update.id) + store.newReleaseTools.map(\.notificationID))
+        let hadPriorNotifications = !store.notifiedUpdateIDs.isEmpty
+        let (fresh, freshTools) = takeUnannounced(store)
 
         if pendingIDs.isEmpty, hadPriorNotifications, !isRunningTests {
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
@@ -48,7 +60,9 @@ enum UpdateNotifier {
         guard store.notificationsEnabled, freshCount > 0, !isRunningTests else { return }
         let content = UNMutableNotificationContent()
         if fresh.count == 1, freshTools.isEmpty, let row = fresh.first {
-            content.title = "\(row.app.name) \(row.update.version) is available"
+            content.title = row.isSecurityFix
+                ? "\(row.app.name) \(row.update.version) mentions a security fix"
+                : "\(row.app.name) \(row.update.version) is available"
             content.body = "You have \(row.app.displayVersion). Click to open Refresh."
             content.userInfo = [bundleIdentifierKey: row.app.bundleIdentifier]
             // Packages need Installer and other actions open another app, so only
@@ -62,9 +76,25 @@ enum UpdateNotifier {
             let names = fresh.map(\.app.name) + freshTools.map(\.name)
             content.body = names.prefix(4).joined(separator: ", ") + (names.count > 4 ? ", and more" : "")
         }
-        let request = UNNotificationRequest(
-            identifier: "updates-\(Date().timeIntervalSince1970)", content: content, trigger: nil
-        )
+        deliver(content, identifier: "updates-\(Date().timeIntervalSince1970)")
+    }
+
+    /// One quiet line after updates nobody had to click. Failures stay on their rows.
+    static func notifyAboutAutomaticInstalls(_ installed: [AppUpdate], store: UpdateStore) {
+        guard store.notificationsEnabled, !installed.isEmpty, !isRunningTests else { return }
+        let content = UNMutableNotificationContent()
+        if installed.count == 1, let row = installed.first {
+            content.title = "Updated \(row.app.name) to \(row.update.version)"
+            content.body = "It was closed, so Refresh updated it for you."
+        } else {
+            content.title = "Updated \(installed.count) apps"
+            content.body = installed.map(\.app.name).formatted(.list(type: .and))
+        }
+        deliver(content, identifier: "installed-\(Date().timeIntervalSince1970)")
+    }
+
+    private static func deliver(_ content: UNMutableNotificationContent, identifier: String) {
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         // Asking here, not at launch, means the first prompt arrives with an update
         // to show for it. Once decided, the request returns without a prompt.
         Task {

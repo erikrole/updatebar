@@ -6,7 +6,7 @@ import Foundation
 enum AppUpdateActions {
     static func perform(_ row: AppUpdate, store: UpdateStore) {
         let id = row.id
-        guard !row.requiresInstallerReservation || (store.canInstallUpdates && !store.isChecking) else { return }
+        guard !row.requiresInstallerReservation || store.canInstallUpdates else { return }
         guard !store.openedPackages.contains(id) else { return }
         store.setProgress(nil, for: id)
         switch row.update.action {
@@ -58,40 +58,91 @@ enum AppUpdateActions {
     }
 
     static func updateAllInPlace(_ store: UpdateStore) {
-        install(store.rows.filter(\.installsInPlace), on: store)
+        install(store.readyRows, on: store)
     }
 
     /// Runs every update that installs in place (Homebrew, Sparkle and signed DMGs), one at a time
     /// so brew doesn't lock against itself and installers don't compete.
-    static func install(_ targets: [AppUpdate], on store: UpdateStore) {
-        guard store.canInstallUpdates, !store.isChecking, !targets.isEmpty else { return }
+    ///
+    /// Installs may start while a check runs: the check leaves reserved rows alone, and the pass requested at the
+    /// end replaces whatever it read mid-install. `unattended` installs never quit an app and stay quiet.
+    static func install(_ targets: [AppUpdate], on store: UpdateStore, unattended: Bool = false) {
+        guard store.canInstallUpdates, !targets.isEmpty else { return }
         // Reserve the entire batch before yielding: buttons and queued tasks cannot
         // start a second installer or a competing Homebrew formula upgrade.
         let ids = targets.map(\.id)
         store.runningActions.formUnion(ids)
+        store.isUnattended = unattended
         for row in targets { store.setProgress(nil, for: row.id) }
         store.appBatch = UpdateStore.BatchProgress(done: 0, total: targets.count)
         store.banner = nil
-        Task {
-            var released = false
-            defer {
-                if !released {
-                    store.activeAppID = nil
-                    store.appBatch = nil
-                    store.runningActions.subtract(ids)
-                }
+        // Keep the Mac from idling to sleep halfway through replacing an app.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Installing updates")
+        let archives = targets.compactMap(\.archiveURL)
+        for row in targets {
+            guard let url = row.archiveURL else { continue }
+            store.downloads?.prefetch(url) { fraction in
+                store.setProgress(fraction < 1 ? "Downloading… \(Int(fraction * 100))%" : "Downloaded", for: row.id)
             }
+        }
+        Task {
             var failed: [String] = []
-            for (index, row) in targets.enumerated() {
+            var updated: [AppUpdate] = []
+            /// Nothing to report: opened first, replaced by another version, already done, or stopped.
+            var quiet: Set<String> = []
+            var alreadyDone: [AppUpdate] = []
+            for (index, target) in targets.enumerated() {
+                if store.stopUnattended != nil {
+                    quiet.insert(target.id)
+                    store.forgetAutomaticAttempt(target.id)
+                    store.setProgress(nil, for: target.id)
+                    continue
+                }
+                // The list can be older than the disk: apps update themselves, and this one may have waited its turn.
+                var row = target
+                if let now = AppScanner.readApp(at: row.app.url), now.bundleIdentifier == row.id, !now.hasSameVersion(as: row.app) {
+                    if row.update.isInstalled(in: now) {
+                        quiet.insert(row.id)
+                        alreadyDone.append(row)
+                        store.clearQuitMark(row.id)
+                        store.setProgress(nil, for: row.id)
+                        store.downloads?.discard([row.archiveURL].compactMap { $0 })
+                        continue
+                    }
+                    row.app = now
+                }
                 store.appBatch?.done = index
                 store.activeAppID = row.id
                 store.setProgress("Starting update…", for: row.id)
-                let message = await store.installApp(row, store.betaChannels(for: row.id)) { status in
+                let options = InstallOptions(
+                    channels: store.betaChannels(for: row.id), mayQuitApp: !unattended,
+                    approvedUpdate: unattended ? row.update : nil,
+                    isMajorApproved: store.updatesOnQuit[row.id] == row.update.version, willReplace: { store.isReplacing = true }
+                )
+                let message = await store.installApp(row, options) { status in
                     guard store.activeAppID == row.id else { return }
                     store.setProgress(status, for: row.id)
                 }
                 store.activeAppID = nil
-                if let message {
+                store.isReplacing = false
+                // An install that stopped early leaves its download behind, and its progress would replace the error.
+                store.downloads?.discard([row.archiveURL].compactMap { $0 })
+                if unattended, message == InstallOptions.appInUse {
+                    // The mark, if there is one, stays for the next quit.
+                    store.setProgress(nil, for: row.id)
+                    store.forgetAutomaticAttempt(row.id)
+                    quiet.insert(row.id)
+                    continue
+                }
+                if unattended, message == InstallOptions.versionChanged {
+                    // The attempt stays on record. If the check and the installer keep disagreeing, the mark goes too.
+                    store.setProgress(nil, for: row.id)
+                    if store.automaticAttempts[row.id].map({ $0.count > 1 }) ?? true { store.clearQuitMark(row.id) }
+                    quiet.insert(row.id)
+                    continue
+                }
+                store.clearQuitMark(row.id)
+                if let message = message ?? unchangedMessage(row) {
                     store.setFailure(message, for: row.id)
                     failed.append(row.app.name)
                 } else if case .pkgInstall = row.update.action {
@@ -103,49 +154,70 @@ enum AppUpdateActions {
                 } else {
                     store.setProgress(nil, for: row.id)
                     store.recordInstall(row)
+                    updated.append(row)
                 }
                 // Keep the batch reserved until every installer has finished.
             }
-            if failed.isEmpty {
+            let total = targets.count - quiet.count
+            if total == 0 {
+                if !unattended { store.showBanner("Already up to date", isWarning: false) }
+            } else if failed.isEmpty {
                 let packages = targets.filter { !$0.installsInPlace }.count
                 let text = packages > 0
                     ? PKGInstaller.openedNotice
-                    : "Updated \(targets.count) app\(targets.count == 1 ? "" : "s")"
+                    : "Updated \(total) app\(total == 1 ? "" : "s")"
                 // A package isn't installed yet: show it as a notice, not a success.
                 store.showBanner(text, isWarning: false, isNotice: packages > 0)
-                UpdateNotifier.clearDeliveredNotifications()
+                if !unattended { UpdateNotifier.clearDeliveredNotifications() }
             } else {
-                let updated = targets.count - failed.count
                 let names = failed.joined(separator: ", ")
-                let text = updated == 0
+                let text = total == failed.count
                     ? "Couldn't update \(names)"
-                    : "Updated \(updated) of \(targets.count). \(names) still \(failed.count == 1 ? "needs" : "need") an update"
+                    : "Updated \(total - failed.count) of \(total). \(names) still \(failed.count == 1 ? "needs" : "need") an update"
                 store.showBanner(text, isWarning: true)
             }
+            if unattended { UpdateNotifier.notifyAboutAutomaticInstalls(updated, store: store) }
             store.activeAppID = nil
             store.appBatch = nil
+            // Everything this batch holds goes with the reservation: another batch can start during the check below.
+            store.downloads?.discard(archives)
+            store.isUnattended = false
+            store.isReplacing = false
+            let stopped = store.stopUnattended
+            store.stopUnattended = nil
             store.runningActions.subtract(ids)
-            released = true
+            ProcessInfo.processInfo.endActivity(activity)
+            // Take finished rows off the list now; the full check that follows confirms it.
+            UpdateCheckCycle.settle(updated + alreadyDone, in: store)
+            // The Mac is waiting to shut down; the next launch checks.
+            if let stopped { return stopped() }
             await store.checkNow(refreshAfterCurrent: true)
         }
     }
 
+    /// An installer can report success without replacing anything. Read the app back before saying it worked.
+    private static func unchangedMessage(_ row: AppUpdate) -> String? {
+        guard row.installsInPlace, let now = AppScanner.readApp(at: row.app.url),
+              now.hasSameVersion(as: row.app) else { return nil }
+        return "The installer finished, but \(row.app.name) is still \(row.app.displayVersion)."
+    }
+
     static func installUpdate(
-        _ row: AppUpdate, channels: Set<String>, progress: @escaping @MainActor (String) -> Void
+        _ row: AppUpdate, options: InstallOptions, progress: @escaping @MainActor (String) -> Void
     ) async -> String? {
         switch row.update.action {
         case let .brewUpgrade(token):
-            return await BrewAppInstaller.install(row.app, token: token, progress: progress)
+            return await BrewAppInstaller.install(row.app, token: token, options: options, progress: progress)
         case .sparkleInstall:
-            if case let .failure(message) = await SparkleInstaller.install(row.app, channels: channels, progress: progress) {
+            if case let .failure(message) = await SparkleInstaller.install(row.app, options: options, progress: progress) {
                 return message
             }
         case let .dmgInstall(url):
-            if case let .failure(message) = await DMGInstaller.install(row.app, from: url, expectedTeamID: DMGInstaller.ownTeamID, progress: progress) {
+            if case let .failure(message) = await DMGInstaller.install(row.app, from: url, expectedTeamID: DMGInstaller.ownTeamID, options: options, progress: progress) {
                 return message
             }
         case let .archiveInstall(url):
-            if case let .failure(message) = await DMGInstaller.install(row.app, from: url, progress: progress) {
+            if case let .failure(message) = await DMGInstaller.install(row.app, from: url, options: options, progress: progress) {
                 return message
             }
         case let .pkgInstall(url):
@@ -160,6 +232,14 @@ enum AppUpdateActions {
 }
 
 extension AppUpdate {
+    /// The file Refresh downloads itself. Homebrew and Sparkle do their own downloading.
+    var archiveURL: URL? {
+        switch update.action {
+        case let .dmgInstall(url), let .archiveInstall(url), let .pkgInstall(url): url
+        default: nil
+        }
+    }
+
     /// Package preparation also reserves the installer, but requires a manual finish.
     var requiresInstallerReservation: Bool {
         if case .pkgInstall = update.action { return true }

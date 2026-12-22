@@ -22,23 +22,23 @@ final class SparkleInstaller {
     private let delegate: InstallDelegate
     private var updater: SPUUpdater?
 
-    private init(app: InstalledApp, wasRunning: Bool, channels: Set<String>, progress: @escaping @MainActor (String) -> Void) {
+    private init(app: InstalledApp, wasRunning: Bool, options: InstallOptions, progress: @escaping @MainActor (String) -> Void) {
         self.app = app
-        driver = SilentUserDriver(appName: app.name, progress: progress)
-        delegate = InstallDelegate(relaunch: wasRunning, channels: channels)
+        driver = SilentUserDriver(appName: app.name, options: options, isInUse: { AppEnvironment.isInUse(app) }, progress: progress)
+        delegate = InstallDelegate(relaunch: wasRunning, channels: options.channels)
     }
 
-    /// `channels` lists the pre-release channels to accept; empty means stable only.
+    /// `options.channels` lists the pre-release channels to accept; empty means stable only.
     static func install(
         _ app: InstalledApp,
-        channels: Set<String> = [],
+        options: InstallOptions = InstallOptions(),
         progress: @escaping @MainActor (String) -> Void
     ) async -> Outcome {
         guard sessions[app.bundleIdentifier] == nil else { return .failure("An update for \(app.name) is already running.") }
         guard let bundle = Bundle(url: app.url) else { return .failure("Couldn't read \(app.name)'s bundle.") }
 
         let wasRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleIdentifier).isEmpty
-        let session = SparkleInstaller(app: app, wasRunning: wasRunning, channels: channels, progress: progress)
+        let session = SparkleInstaller(app: app, wasRunning: wasRunning, options: options, progress: progress)
         sessions[app.bundleIdentifier] = session
         defer { sessions[app.bundleIdentifier] = nil }
 
@@ -73,9 +73,15 @@ private final class SilentUserDriver: NSObject, SPUUserDriver {
     private var receivedLength: UInt64 = 0
     private var lastPercent = -1
     private var installed = false
+    private let options: InstallOptions
+    private let isInUse: @MainActor () -> Bool
+    /// Why an unattended update was called off, reported once Sparkle has ended its session.
+    private var stopReason: String?
 
-    init(appName: String, progress: @escaping @MainActor (String) -> Void) {
+    init(appName: String, options: InstallOptions, isInUse: @escaping @MainActor () -> Bool, progress: @escaping @MainActor (String) -> Void) {
         self.appName = appName
+        self.options = options
+        self.isInUse = isInUse
         self.progress = progress
     }
 
@@ -92,7 +98,33 @@ private final class SilentUserDriver: NSObject, SPUUserDriver {
 
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {}
 
+    /// Sparkle ends the session with `dismissUpdateInstallation`, which reports the outcome. The timeout only
+    /// matters if it never does: the store's installer reservation must not depend on that.
+    private func stop(_ reason: String) {
+        stopReason = reason
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            finish(.failure(reason))
+        }
+    }
+
+    /// Sparkle reads the feed again, so what it offers may not be what the policy approved.
+    private func objection(to item: SUAppcastItem) -> String? {
+        guard let approved = options.approvedUpdate else { return nil }
+        if ![item.versionString, item.displayVersionString].contains(approved.comparableVersion) { return InstallOptions.versionChanged }
+        if item.isMajorUpgrade, !options.isMajorApproved { return "\(appName) calls this a major upgrade, so it waits for you." }
+        // Packages always need an administrator's password, whoever owns the app.
+        if item.installationType != "application" { return "This update needs your password. Press Update to install it." }
+        return nil
+    }
+
     func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        if let reason = !options.mayQuitApp && isInUse() ? InstallOptions.appInUse : objection(to: appcastItem) {
+            stop(reason)
+            // Not `.skip`, which would hide this version from the app's own updater.
+            reply(.dismiss)
+            return
+        }
         progress("Downloading \(appcastItem.displayVersionString)…")
         reply(.install)
     }
@@ -131,12 +163,20 @@ private final class SilentUserDriver: NSObject, SPUUserDriver {
     }
 
     func showDownloadDidStartExtractingUpdate() {
+        // From here Sparkle's own installer process carries on without Refresh.
+        options.willReplace()
         progress("Verifying and unpacking…")
     }
 
     func showExtractionReceivedProgress(_ progress: Double) {}
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        if !options.mayQuitApp, isInUse() {
+            stop(InstallOptions.appInUse)
+            // At this stage `.dismiss` would still install when the app quits; `.skip` cancels the installer.
+            reply(.skip)
+            return
+        }
         progress("Installing…")
         reply(.install)
     }
@@ -156,6 +196,7 @@ private final class SilentUserDriver: NSObject, SPUUserDriver {
     func dismissUpdateInstallation() {
         // Sparkle calls this at the end of every session; anything still open here
         // ended without an install.
+        if let stopReason { return finish(.failure(stopReason)) }
         finish(installed ? .installed : .failure("The update for \(appName) was cancelled."))
     }
 }

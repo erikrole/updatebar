@@ -1,7 +1,7 @@
 import Foundation
 
 /// What one source learned in one pass.
-struct CheckerResult: Sendable {
+struct CheckerResult: Codable, Sendable {
     /// Newer versions this source found.
     var updates: [AvailableUpdate] = []
     /// Bundle IDs this source is authoritative for and answered about, whether or not
@@ -11,6 +11,8 @@ struct CheckerResult: Sendable {
     var failures: [CheckFailure] = []
     /// Channel names each Sparkle feed uses, stable-named ones included.
     var feedChannels: [String: Set<String>] = [:]
+    /// When an answer kept from an earlier check was first reused, by "source|bundle ID".
+    var carriedSince: [String: Date] = [:]
 
     mutating func cover(_ bundleIdentifier: String, by source: UpdateSource) {
         covered[source, default: []].insert(bundleIdentifier)
@@ -25,6 +27,48 @@ struct CheckerResult: Sendable {
         covered.merge(other.covered) { $0.union($1) }
         failures += other.failures
         feedChannels.merge(other.feedChannels) { $0.union($1) }
+        carriedSince.merge(other.carriedSince) { min($0, $1) }
+    }
+
+    /// How long an old answer stands in for a source that keeps failing.
+    static let carryLimit: TimeInterval = 7 * 24 * 60 * 60
+
+    /// Fills the gaps failed sources left with their last good answers. Without this one dropped request hides a
+    /// known update, or lets a lower-ranked source speak for an app whose own feed had just said it was current.
+    func carryingForward(
+        from previous: CheckerResult, previousApps: [InstalledApp], apps: [InstalledApp],
+        betaApps: Set<String> = [], now: Date = Date()
+    ) -> CheckerResult {
+        let failed = failures.filter { !$0.answered }
+        guard !failed.isEmpty else { return self }
+        let before = Dictionary(previousApps.map { ($0.bundleIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+        var merged = self
+        for failure in failed {
+            let source = failure.source
+            for app in apps {
+                let id = app.bundleIdentifier
+                guard failure.affected.isEmpty || failure.affected.contains(id),
+                      !merged.isCovered(id, by: source),
+                      !merged.updates.contains(where: { $0.bundleIdentifier == id && $0.source == source }) else { continue }
+                let key = "\(source.rawValue)|\(id)"
+                let since = previous.carriedSince[key] ?? now
+                guard now.timeIntervalSince(since) < Self.carryLimit else { continue }
+
+                let covered = previous.isCovered(id, by: source)
+                var update = previous.updates.first { $0.bundleIdentifier == id && $0.source == source }
+                guard covered || update != nil else { continue }
+                if let known = update {
+                    let changed = before[id].map { !$0.hasSameVersion(as: app) } ?? true
+                    if changed, known.isInstalled(in: app) { update = nil }
+                    if known.channel != nil, !betaApps.contains(id) { update = nil }
+                }
+                if let update { merged.updates.append(update) }
+                if covered { merged.cover(id, by: source) }
+                if source == .sparkle { merged.feedChannels[id] = previous.feedChannels[id] }
+                merged.carriedSince[key] = since
+            }
+        }
+        return merged
     }
 }
 

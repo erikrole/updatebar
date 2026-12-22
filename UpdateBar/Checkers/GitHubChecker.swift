@@ -8,6 +8,8 @@ struct GitHubChecker: UpdateChecker {
     let source = UpdateSource.github
     var client = HTTPClient.shared
     var repositories: [String: String] = [:]
+    /// Reuses recent API answers. Off unless a caller passes one, so tests never share answers.
+    var responses: GitHubResponses?
 
     static let automaticPrefix = "com.erole."
     static let automaticOwner = "erikrole"
@@ -22,10 +24,11 @@ struct GitHubChecker: UpdateChecker {
             return repos.isEmpty ? nil : (app, repos)
         }
         let client = client
+        let responses = responses
         let results = await linked.concurrentMap(limit: 4) { pair -> CheckerResult in
             // The first repository that has a published release answers; a 404 moves on to the next.
             for repo in pair.1 {
-                if let result = await Self.check(pair.0, repository: repo, client: client) { return result }
+                if let result = await Self.check(pair.0, repository: repo, client: client, responses: responses) { return result }
             }
             return CheckerResult()
         }
@@ -56,22 +59,22 @@ struct GitHubChecker: UpdateChecker {
     }
 
     /// nil when the repository has no published release (or doesn't exist), so the next candidate can be tried.
-    static func check(_ app: InstalledApp, repository: String, client: HTTPClient) async -> CheckerResult? {
+    static func check(_ app: InstalledApp, repository: String, client: HTTPClient, responses: GitHubResponses? = nil) async -> CheckerResult? {
         var result = CheckerResult()
         let isScratchpadFeed = app.bundleIdentifier == "com.erole.Scratchpad" && repository == "erikrole/releases"
         let endpoint = isScratchpadFeed ? "releases?per_page=100" : "releases/latest"
         guard let url = URL(string: "https://api.github.com/repos/\(repository)/\(endpoint)") else { return nil }
         do {
-            let (data, response) = try await client.data(from: url, headers: ["Accept": "application/vnd.github+json"])
-            switch response.statusCode {
+            let (data, status) = try await answer(from: url, client: client, responses: responses)
+            switch status {
             case 200..<300: break
             case 404: return nil // No published release here; nothing to say.
             case 403, 429:
                 if let fallback = await fallbackOnRateLimit(for: app, repository: repository, isScratchpadFeed: isScratchpadFeed, client: client) {
                     return fallback
                 }
-                throw HTTPClient.HTTPError.status(response.statusCode)
-            default: throw HTTPClient.HTTPError.status(response.statusCode)
+                throw HTTPClient.HTTPError.status(status)
+            default: throw HTTPClient.HTTPError.status(status)
             }
             if isScratchpadFeed {
                 guard let release = ReleaseInfo.newest(inList: data, assetName: "Scratchpad.zip",
@@ -91,9 +94,21 @@ struct GitHubChecker: UpdateChecker {
             result.cover(app.bundleIdentifier, by: .github)
             if let update = update(for: app, release: release, repository: repository) { result.updates.append(update) }
         } catch {
-            result.failures.append(CheckFailure(source: .github, subject: app.name, message: error.localizedDescription))
+            result.failures.append(CheckFailure(source: .github, subject: app.name, message: error.localizedDescription,
+                                                affected: [app.bundleIdentifier]))
         }
         return result
+    }
+
+    private static func answer(from url: URL, client: HTTPClient, responses: GitHubResponses?) async throws -> (Data, Int) {
+        if let known = await responses?.answer(for: url) { return known }
+        let (data, response) = try await client.data(from: url, headers: ["Accept": "application/vnd.github+json"])
+        await responses?.record(
+            data, status: response.statusCode, for: url,
+            remaining: response.value(forHTTPHeaderField: "x-ratelimit-remaining").flatMap(Int.init),
+            reset: response.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
+        )
+        return (data, response.statusCode)
     }
 
     private static func fallbackOnRateLimit(
@@ -186,6 +201,34 @@ struct GitHubChecker: UpdateChecker {
             downloadSize: (installable ?? asset)?.size
         )
     }
+}
+
+/// Recent GitHub API answers. Anonymous clients get 60 requests an hour, so opening the menu a few times must not
+/// spend them again, and once they are spent there is no point asking until GitHub says the limit resets.
+actor GitHubResponses {
+    static let shared = GitHubResponses()
+    static let lifetime: TimeInterval = 10 * 60
+
+    private var entries: [URL: (data: Data, status: Int, date: Date)] = [:]
+    private var limitedUntil: Date?
+
+    func answer(for url: URL, now: Date = Date()) -> (Data, Int)? {
+        if let entry = entries[url], now.timeIntervalSince(entry.date) < Self.lifetime { return (entry.data, entry.status) }
+        entries[url] = nil
+        if let limitedUntil, limitedUntil > now { return (Data(), 403) }
+        return nil
+    }
+
+    func record(_ data: Data, status: Int, for url: URL, remaining: Int?, reset: Date?, now: Date = Date()) {
+        if (200..<300).contains(status) || status == 404 { entries[url] = (data, status, now) }
+        // Never wait longer than GitHub's one-hour window, whatever the header or this Mac's clock says.
+        if status == 403 || status == 429, remaining == 0, let reset {
+            limitedUntil = min(reset, now.addingTimeInterval(60 * 60))
+        }
+    }
+
+    /// Someone pressed Check Now: ask GitHub again.
+    func expire() { entries.removeAll() }
 }
 
 struct GitHubRelease: Decodable, Sendable {

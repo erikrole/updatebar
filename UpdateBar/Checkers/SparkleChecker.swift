@@ -40,7 +40,8 @@ struct SparkleChecker: UpdateChecker {
                 return (items, update)
             }
             guard !parsed.items.isEmpty else {
-                result.failures.append(CheckFailure(source: .sparkle, subject: app.name, message: "Its update feed had no releases."))
+                result.failures.append(CheckFailure(source: .sparkle, subject: app.name, message: "Its update feed had no releases.",
+                                                    affected: [app.bundleIdentifier]))
                 return result
             }
             result.cover(app.bundleIdentifier, by: .sparkle)
@@ -50,7 +51,8 @@ struct SparkleChecker: UpdateChecker {
                 result.updates.append(update)
             }
         } catch {
-            result.failures.append(CheckFailure(source: .sparkle, subject: app.name, message: error.localizedDescription))
+            result.failures.append(CheckFailure(source: .sparkle, subject: app.name, message: error.localizedDescription,
+                                                affected: [app.bundleIdentifier]))
         }
         return result
     }

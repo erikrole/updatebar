@@ -44,7 +44,7 @@ struct RefreshSettingsView: View {
                 }
                 LabeledContent {
                     Button(store.isChecking ? "Checking…" : "Check Now") {
-                        Task { await store.checkNow() }
+                        store.checkNowByHand()
                     }
                     .disabled(store.isChecking)
                 } label: {
@@ -56,6 +56,24 @@ struct RefreshSettingsView: View {
                         Text("Not checked yet")
                     }
                 }
+            }
+
+            Section {
+                Toggle("Update apps automatically", isOn: $store.updatesAutomatically)
+                if store.updatesAutomatically {
+                    ForEach(automaticExclusions, id: \.id) { app in
+                        LabeledContent(app.name) {
+                            Button("Update automatically again") { store.setAutomaticUpdates(true, for: app.id) }
+                                .buttonStyle(.link)
+                        }
+                    }
+                }
+            } header: {
+                Text("Automatic updates")
+            } footer: {
+                Text("Refresh updates apps while they’re closed and never quits one to do it. Betas, major versions, apps installed by another account and anything that needs your password still wait for you, as do command-line tools. To leave an app out, open its update’s details in the menu.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
@@ -151,6 +169,13 @@ struct RefreshSettingsView: View {
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         guard let build = info?["CFBundleVersion"] as? String, build != short else { return short }
         return "\(short) (\(build))"
+    }
+
+    private var automaticExclusions: [(id: String, name: String)] {
+        store.automaticExclusions.map { id in
+            (id, store.installedApps.first { $0.bundleIdentifier == id }?.name ?? id)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var managedApps: [InstalledApp] {

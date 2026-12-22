@@ -14,6 +14,11 @@ authoritative for and answered about (`covered`).
 an update, that is the row; if it found none, the app is current and fallback
 hints are dropped. Only when nothing covered the app does the best hint show.
 
+When a source fails, its last good answer for each affected app (an update, or
+"current") stands in for up to seven days, so precedence survives a dropped
+request. An answer is dropped sooner if the app now has that version, or it was a
+beta and the app is no longer opted in. The failure is still shown.
+
 Sparkle follows Sparkle's own rule (the build number decides) with one veto: a
 readable version that went backwards never counts as an update. That handles
 feeds like Dia's, whose short version is decorated as "1.52.0 (88431)".

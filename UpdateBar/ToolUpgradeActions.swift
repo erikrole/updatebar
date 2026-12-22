@@ -13,7 +13,7 @@ enum ToolUpgradeActions {
     }
 
     private static func upgrade(names: [String], actionID: String, store: UpdateStore) {
-        guard !names.isEmpty, store.canInstallUpdates, !store.isChecking else { return }
+        guard !names.isEmpty, store.canInstallUpdates else { return }
         store.setProgress(nil, for: actionID)
         store.banner = nil
         store.runningActions.insert(actionID)
@@ -21,9 +21,11 @@ enum ToolUpgradeActions {
         let runID = UUID()
         store.toolRunID = runID
         let events = ToolEventBuffer()
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Upgrading command-line tools")
         Task {
             var released = false
             defer {
+                ProcessInfo.processInfo.endActivity(activity)
                 if !released {
                     if store.toolRunID == runID { store.toolRunID = nil }
                     store.runningActions.remove(actionID)

@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var outsideClickMonitor: Any?
+    private var folderWatcher: AppFolderWatcher?
+    private let network = NetworkWatcher()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -45,12 +47,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         configureStatusItem()
         observeStore()
         observeMenuBarRule()
-        store.start()
+        store.downloads = .shared
+        store.environment.conditions = { [network] in
+            .init(isLowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, isCostlyNetwork: network.isCostly)
+        }
+        store.start(archive: .standard())
+        startWatching()
         SelfUpdate.busyReason = { [weak self] in
             self?.store.runningActions.isEmpty == false ? "Wait for app and tool updates to finish before updating Refresh." : nil
         }
         SelfUpdate.checkOnLaunch()
     }
+
+    /// The two things that make a finished check out of date: apps changing on disk, and the network coming back.
+    private func startWatching() {
+        let watcher = AppFolderWatcher { [weak self] in
+            Task { await self?.store.reconcile() }
+        }
+        watcher.start(folders: AppScanner.defaultRoots + HomebrewPlatform.folders("Cellar"))
+        folderWatcher = watcher
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(systemWillPowerOff), name: NSWorkspace.willPowerOffNotification, object: nil
+        )
+        network.onReturn = { [weak self] in
+            Task {
+                // Wi-Fi reports a path before DNS works.
+                try? await Task.sleep(for: .seconds(5))
+                self?.store.networkReturned()
+            }
+        }
+        network.start()
+    }
+
+    @objc private func systemWillPowerOff() { store.systemWillQuit() }
 
     private func configureStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -165,6 +194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if !popover.isShown { togglePopover(nil) }
             return .terminateCancel
         }
+        if SelfUpdate.isSystemQuit(), let reply = store.yieldToSystemQuit(finished: { sender.reply(toApplicationShouldTerminate: true) }) {
+            return reply
+        }
         guard store.runningActions.isEmpty else {
             store.banner = UpdateStore.Banner(text: "An update is still running. Wait for it to finish before quitting.", isWarning: true)
             if !popover.isShown { togglePopover(nil) }
@@ -239,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let outcome: String
         switch row.update.action {
         case .sparkleInstall:
-            switch await SparkleInstaller.install(row.app, channels: store.betaChannels(for: row.id), progress: { print("  \($0)") }) {
+            switch await SparkleInstaller.install(row.app, options: InstallOptions(channels: store.betaChannels(for: row.id)), progress: { print("  \($0)") }) {
             case .installed: outcome = "INSTALLED \(row.app.name) \(row.update.version)"
             case let .failure(message): outcome = "FAILED \(message)"
             }
@@ -303,7 +335,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         guard let button = statusItem?.button, button.window != nil, !popover.isShown else { return }
+        store.runningAppsChanged()
         store.checkIfStale()
+        Task { await store.reconcile() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // An agent app has to activate before the popover can take ⌘R, ⌘, and ⌘Q.
         NSApp.activate()
@@ -323,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         menu.addItem(check)
         if store.inPlaceUpdateCount > 1 {
             let all = NSMenuItem(title: "Update All (\(store.inPlaceUpdateCount))", action: #selector(menuUpdateAll), keyEquivalent: "")
-            all.isEnabled = store.canInstallUpdates && !store.isChecking
+            all.isEnabled = store.canInstallUpdates
             menu.addItem(all)
         }
         menu.addItem(.separator())
@@ -337,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc private func menuCheckNow() {
-        Task { await store.checkNow() }
+        store.checkNowByHand()
     }
 
     @objc private func menuUpdateAll() {

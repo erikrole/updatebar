@@ -32,6 +32,25 @@ enum VersionComparator {
         compare(candidate, to: installed) == .newer
     }
 
+    /// Whether `candidate` is the installed release written with its build appended. OneDrive's cask says
+    /// "26.228.1122.0003" where the app says "26.228.1122" with build "26228.1122.0003".
+    static func isSameRelease(_ candidate: String, build: String?, of installed: String) -> Bool {
+        guard let build, !build.isEmpty else { return false }
+        let offered = normalize(candidate), number = normalize(build)
+        if offered == number { return true }
+        return offered.hasPrefix(normalize(installed) + ".")
+            && (offered + number).allSatisfy { $0.isNumber || $0 == "." }
+            && offered.filter(\.isNumber) == number.filter(\.isNumber)
+    }
+
+    /// Whether the leading number went up in a way that usually means a new product version. From 20 up the
+    /// leading number is a year or a rapid-release counter (LibreOffice 26, Chrome 143), which says nothing about size.
+    static func isMajorUpgrade(from installed: String, to candidate: String) -> Bool {
+        func major(_ version: String) -> Int? { Int(normalize(version).prefix { $0.isNumber }) }
+        guard let old = major(installed), let new = major(candidate) else { return false }
+        return new > old && old < 20
+    }
+
     // MARK: - Internals
 
     private enum Chunk: Equatable {

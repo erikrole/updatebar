@@ -392,24 +392,39 @@ final class StoreRegressionTests: XCTestCase {
         await fulfillment(of: [rechecked], timeout: 2)
     }
 
-    func testCheckingBlocksInstallEntryPoints() async {
-        let result = snapshot(), gate = Gate(), checks = Counter(), installs = Counter()
-        let checking = expectation(description: "checking")
+    /// A check must not make someone wait to press Update, and must not disturb the row while it installs.
+    func testInstallCanStartDuringACheck() async {
+        let result = snapshot(), checkGate = Gate(), installGate = Gate(), checks = Counter(), installs = Counter()
+        let checking = expectation(description: "checking"), installing = expectation(description: "installing")
+        let refreshed = expectation(description: "check after the install")
         let store = UpdateStore(defaults: preferences(), collect: { _, _, _ in
-            if checks.increment() == 2 { checking.fulfill(); await gate.wait() }
-            return result
-        }, installApp: { _, _, _ in _ = installs.increment(); return nil },
-        installTools: { _, _ in _ = installs.increment(); return .success })
+            switch checks.increment() {
+            case 1: return result
+            case 2:
+                checking.fulfill()
+                await checkGate.wait()
+                return .init(apps: result.apps)
+            default:
+                refreshed.fulfill()
+                return .init(apps: result.apps)
+            }
+        }, installApp: { _, _, _ in
+            _ = installs.increment(); installing.fulfill(); await installGate.wait(); return nil
+        })
         await store.checkNow(notify: false)
         let refresh = Task { await store.checkNow(notify: false) }
         await fulfillment(of: [checking], timeout: 2)
-        store.perform(store.rows[0])
         store.updateAllInPlace()
-        store.upgradeAllTools()
-        XCTAssertTrue(store.runningActions.isEmpty)
-        await gate.open()
+        await fulfillment(of: [installing], timeout: 2)
+        await checkGate.open()
         await refresh.value
-        XCTAssertEqual(installs.value, 0)
+        XCTAssertEqual(store.rows.map(\.id), ["test.App"], "The finished check found nothing, but this row is mid-install")
+        XCTAssertFalse(store.canInstallUpdates)
+        await installGate.open()
+        await fulfillment(of: [refreshed], timeout: 2)
+        await store.checkTask?.value
+        XCTAssertEqual(installs.value, 1)
+        XCTAssertTrue(store.rows.isEmpty)
     }
 
     func testConcurrentChecksShareOnePassAndAwaitCompletion() async {

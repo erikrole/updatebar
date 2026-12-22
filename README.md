@@ -36,6 +36,11 @@ is used.
   dependencies too. Pinned formulae and HEAD builds are left alone, and rebuilds
   of the same release are labelled as such. Homebrew's indexes are revalidated by
   ETag, so results are fresh within minutes of Homebrew publishing.
+- Can update apps automatically while they are closed (Settings > Automatic updates, off
+  by default). It never quits an app; betas, major versions and anything that could need a
+  password wait for you. Any open app can also be set to update when you quit it.
+- Shows the last results at once after a launch, follows apps that change on disk without a
+  network check, and retries when the network returns.
 - Per-app beta opt-in for Sparkle apps whose feeds publish pre-release channels
   (Settings → Beta updates); beta offers are labelled in the list.
 - One-click updates: `brew upgrade --cask` for Homebrew installs (as you, never

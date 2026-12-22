@@ -22,10 +22,13 @@
 		658CA0C00845D7D8F13E834A /* BrewProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8529FB7C8EE54F21E4A1F432 /* BrewProgress.swift */; };
 		6B3926731703FCC9B2C70562 /* BackgroundCheckScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 999BB7684260B99E9E83F232 /* BackgroundCheckScheduler.swift */; };
 		6C0F9F8A24CBEDB2BE6A17F5 /* BrewRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E3C06A7F03F00F98D51AD2 /* BrewRunner.swift */; };
+		6FEEDE560F79C364BC2B6C97 /* CheckArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EAEE6546F7BC38E50A71BA8 /* CheckArchive.swift */; };
 		7713F5C1C6698DE268AB7D74 /* AppScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC5490F5D1A4740AD7E4C9F5 /* AppScanner.swift */; };
 		785305E030AEA8DEEBC8E46E /* MenuBarRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = E708A78735B1888A69874A66 /* MenuBarRule.swift */; };
+		785A3A6B1982730CC6E88A54 /* SystemSignals.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1CDA7402E0456875F1DC60D /* SystemSignals.swift */; };
 		7C555B6E94C4A2B753C9C722 /* RefreshSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87BB4444F0EB4C74CC0F73C /* RefreshSettingsView.swift */; };
 		7D45898A07738FCB87203CFA /* UpdateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F9FB943E6B1097D9891CC29 /* UpdateStore.swift */; };
+		815F4EB82245F76E28B16E91 /* UpdateReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA68AB210819BFC5894F9F1 /* UpdateReconciler.swift */; };
 		82552BD5B21F5C03EBC3F02F /* FormulaChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE2514B9F5ED815B8D6C97B /* FormulaChecker.swift */; };
 		845AE8A2CA5432444655A9CA /* UpdateCheckCycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6661A26E4C0FEC177A36E6D /* UpdateCheckCycle.swift */; };
 		868E1AED293E6AB1424EFC2C /* LaunchAtLoginController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 734BE46E1EBD1A2D47AB2781 /* LaunchAtLoginController.swift */; };
@@ -34,10 +37,13 @@
 		AB920BADF055526840251AA1 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 422767A185DF56A59314595D /* Models.swift */; };
 		B09EFA8CBF4DAC6BE63D0582 /* UpdateBarApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A524B9E8B2059D0E778E4F18 /* UpdateBarApp.swift */; };
 		B1E0E6375CEE6F7632F0A0AD /* AppUpdateActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2813803DB5200D8188CE526 /* AppUpdateActions.swift */; };
+		B6AD8AB2213F8A5ADB4D8139 /* AutomaticUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1B142EA4FD40F2830BF9D7 /* AutomaticUpdates.swift */; };
 		B83DE0BB936F0A9447C76100 /* UpdateBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C74D674E6BED3502B6384FEC /* UpdateBarView.swift */; };
 		BDFB87614A9B9A5EAE25EFEE /* AuditRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A557F21BFBD77F3336ECAA /* AuditRegressionTests.swift */; };
 		C4FBEE19D1F5D16ADE60CBFF /* AppUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = 2C65F688FA32C14F228BAB81 /* AppUpdater */; };
+		D69F5D0BEF19FB4BF9F6F176 /* ProactiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DAA6469E888FEB230B3BF9F /* ProactiveTests.swift */; };
 		D7FB5B02346D5AA88FC3E556 /* SparkleInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F08557CC0A48FFA69C5E67 /* SparkleInstaller.swift */; };
+		E0013881997AAFD7D345514E /* ArchiveDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40C26812681C4D1BF72C99FB /* ArchiveDownloads.swift */; };
 		E09CCAC4696D948B2B51ABE5 /* AppUpdaterSparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 8DA00750888A28A8C592F5BC /* AppUpdaterSparkle */; };
 		E2A5852F2016B67F7F1EB3B3 /* IndexCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA38C0307FF8C255BD33091 /* IndexCache.swift */; };
 		E4323703FF706CAF2AA431B8 /* HomebrewChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0E409103E781AFF9B31C3F /* HomebrewChecker.swift */; };
@@ -70,9 +76,12 @@
 		2DA38C0307FF8C255BD33091 /* IndexCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexCache.swift; sourceTree = "<group>"; };
 		34F770E9F35D98E730CEFF7E /* UpdateBar.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = UpdateBar.icon; sourceTree = "<group>"; };
 		408036FC8E91C9B0B1EE2FBF /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
+		40C26812681C4D1BF72C99FB /* ArchiveDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveDownloads.swift; sourceTree = "<group>"; };
 		422767A185DF56A59314595D /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		4F61DE16B14FCC97BDAA5718 /* MenuBarRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarRuleTests.swift; sourceTree = "<group>"; };
 		56E3C06A7F03F00F98D51AD2 /* BrewRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrewRunner.swift; sourceTree = "<group>"; };
+		5DAA6469E888FEB230B3BF9F /* ProactiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProactiveTests.swift; sourceTree = "<group>"; };
+		5E1B142EA4FD40F2830BF9D7 /* AutomaticUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomaticUpdates.swift; sourceTree = "<group>"; };
 		5EC1AC0E67191B83DB9BF0EE /* SelfUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfUpdate.swift; sourceTree = "<group>"; };
 		5EE2514B9F5ED815B8D6C97B /* FormulaChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormulaChecker.swift; sourceTree = "<group>"; };
 		64A96FB79FC2626CFE5783B8 /* BrewProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrewProgressTests.swift; sourceTree = "<group>"; };
@@ -82,6 +91,7 @@
 		8529FB7C8EE54F21E4A1F432 /* BrewProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrewProgress.swift; sourceTree = "<group>"; };
 		87CCCFF05642CF69E6AF4D7D /* UpdateResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateResolver.swift; sourceTree = "<group>"; };
 		999BB7684260B99E9E83F232 /* BackgroundCheckScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundCheckScheduler.swift; sourceTree = "<group>"; };
+		9EAEE6546F7BC38E50A71BA8 /* CheckArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckArchive.swift; sourceTree = "<group>"; };
 		9F0E409103E781AFF9B31C3F /* HomebrewChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewChecker.swift; sourceTree = "<group>"; };
 		A2A557F21BFBD77F3336ECAA /* AuditRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditRegressionTests.swift; sourceTree = "<group>"; };
 		A524B9E8B2059D0E778E4F18 /* UpdateBarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateBarApp.swift; sourceTree = "<group>"; };
@@ -89,10 +99,12 @@
 		A87BB4444F0EB4C74CC0F73C /* RefreshSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshSettingsView.swift; sourceTree = "<group>"; };
 		AC5490F5D1A4740AD7E4C9F5 /* AppScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppScanner.swift; sourceTree = "<group>"; };
 		B12725A5806047291F2D99DE /* DMGInstallerLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMGInstallerLiveTests.swift; sourceTree = "<group>"; };
+		BBA68AB210819BFC5894F9F1 /* UpdateReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateReconciler.swift; sourceTree = "<group>"; };
 		BD8D272453B3FE46C34D2899 /* VersionComparator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionComparator.swift; sourceTree = "<group>"; };
 		C0DB06D774F4CC3A3F20224A /* FamilyHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyHeader.swift; sourceTree = "<group>"; };
 		C42B5DD1E98B6862FADDF21A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C74D674E6BED3502B6384FEC /* UpdateBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateBarView.swift; sourceTree = "<group>"; };
+		D1CDA7402E0456875F1DC60D /* SystemSignals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSignals.swift; sourceTree = "<group>"; };
 		DC283181845BE799B947F3CF /* VersionComparatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionComparatorTests.swift; sourceTree = "<group>"; };
 		DEBA8829BA9EE858A5B10E39 /* PKGInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PKGInstaller.swift; sourceTree = "<group>"; };
 		E2813803DB5200D8188CE526 /* AppUpdateActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateActions.swift; sourceTree = "<group>"; };
@@ -164,6 +176,7 @@
 				2263EA0DD4F1E26D1047BF59 /* CheckerTests.swift */,
 				B12725A5806047291F2D99DE /* DMGInstallerLiveTests.swift */,
 				4F61DE16B14FCC97BDAA5718 /* MenuBarRuleTests.swift */,
+				5DAA6469E888FEB230B3BF9F /* ProactiveTests.swift */,
 				DC283181845BE799B947F3CF /* VersionComparatorTests.swift */,
 			);
 			path = UpdateBarTests;
@@ -174,9 +187,12 @@
 			children = (
 				AC5490F5D1A4740AD7E4C9F5 /* AppScanner.swift */,
 				E2813803DB5200D8188CE526 /* AppUpdateActions.swift */,
+				40C26812681C4D1BF72C99FB /* ArchiveDownloads.swift */,
+				5E1B142EA4FD40F2830BF9D7 /* AutomaticUpdates.swift */,
 				999BB7684260B99E9E83F232 /* BackgroundCheckScheduler.swift */,
 				8529FB7C8EE54F21E4A1F432 /* BrewProgress.swift */,
 				56E3C06A7F03F00F98D51AD2 /* BrewRunner.swift */,
+				9EAEE6546F7BC38E50A71BA8 /* CheckArchive.swift */,
 				0B8AACD36FFE219F74234407 /* DMGInstaller.swift */,
 				C0DB06D774F4CC3A3F20224A /* FamilyHeader.swift */,
 				C42B5DD1E98B6862FADDF21A /* Info.plist */,
@@ -187,11 +203,13 @@
 				A87BB4444F0EB4C74CC0F73C /* RefreshSettingsView.swift */,
 				5EC1AC0E67191B83DB9BF0EE /* SelfUpdate.swift */,
 				17F08557CC0A48FFA69C5E67 /* SparkleInstaller.swift */,
+				D1CDA7402E0456875F1DC60D /* SystemSignals.swift */,
 				065EAA53ACB8DB4F3B9F1286 /* ToolUpgradeActions.swift */,
 				A524B9E8B2059D0E778E4F18 /* UpdateBarApp.swift */,
 				C74D674E6BED3502B6384FEC /* UpdateBarView.swift */,
 				A6661A26E4C0FEC177A36E6D /* UpdateCheckCycle.swift */,
 				2CA53641A2B000222F98C964 /* UpdateNotifier.swift */,
+				BBA68AB210819BFC5894F9F1 /* UpdateReconciler.swift */,
 				87CCCFF05642CF69E6AF4D7D /* UpdateResolver.swift */,
 				7F9FB943E6B1097D9891CC29 /* UpdateStore.swift */,
 				BD8D272453B3FE46C34D2899 /* VersionComparator.swift */,
@@ -306,6 +324,7 @@
 				5269B7A5C5ADEF9370E4BD1D /* CheckerTests.swift in Sources */,
 				426EBB6FE833884CCD3C5805 /* DMGInstallerLiveTests.swift in Sources */,
 				FDA6ECF36141E6A28D63C5A3 /* MenuBarRuleTests.swift in Sources */,
+				D69F5D0BEF19FB4BF9F6F176 /* ProactiveTests.swift in Sources */,
 				F91A72F5E9BA11B33F53F0D7 /* VersionComparatorTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -317,9 +336,12 @@
 				7713F5C1C6698DE268AB7D74 /* AppScanner.swift in Sources */,
 				34023FB975D1FBF5F02C4E24 /* AppStoreChecker.swift in Sources */,
 				B1E0E6375CEE6F7632F0A0AD /* AppUpdateActions.swift in Sources */,
+				E0013881997AAFD7D345514E /* ArchiveDownloads.swift in Sources */,
+				B6AD8AB2213F8A5ADB4D8139 /* AutomaticUpdates.swift in Sources */,
 				6B3926731703FCC9B2C70562 /* BackgroundCheckScheduler.swift in Sources */,
 				658CA0C00845D7D8F13E834A /* BrewProgress.swift in Sources */,
 				6C0F9F8A24CBEDB2BE6A17F5 /* BrewRunner.swift in Sources */,
+				6FEEDE560F79C364BC2B6C97 /* CheckArchive.swift in Sources */,
 				0CD780D83793AAC1A17AEF8E /* DMGInstaller.swift in Sources */,
 				EDCE7B0C8C7BC458A092C2A4 /* FamilyHeader.swift in Sources */,
 				82552BD5B21F5C03EBC3F02F /* FormulaChecker.swift in Sources */,
@@ -334,12 +356,14 @@
 				452743E1045AE5EBB5EA7556 /* SelfUpdate.swift in Sources */,
 				502EC85786F01CBC8C60DE03 /* SparkleChecker.swift in Sources */,
 				D7FB5B02346D5AA88FC3E556 /* SparkleInstaller.swift in Sources */,
+				785A3A6B1982730CC6E88A54 /* SystemSignals.swift in Sources */,
 				A0CED048052A611DFB8FD5CA /* ToolUpgradeActions.swift in Sources */,
 				B09EFA8CBF4DAC6BE63D0582 /* UpdateBarApp.swift in Sources */,
 				B83DE0BB936F0A9447C76100 /* UpdateBarView.swift in Sources */,
 				845AE8A2CA5432444655A9CA /* UpdateCheckCycle.swift in Sources */,
 				0FD505553CA2C6FA280644E6 /* UpdateChecker.swift in Sources */,
 				A3A01CF2C24CFF1134CDAD8E /* UpdateNotifier.swift in Sources */,
+				815F4EB82245F76E28B16E91 /* UpdateReconciler.swift in Sources */,
 				3846A1B5E9B10F72E503502E /* UpdateResolver.swift in Sources */,
 				7D45898A07738FCB87203CFA /* UpdateStore.swift in Sources */,
 				43E0BD1B31F80358AC0724E7 /* VersionComparator.swift in Sources */,

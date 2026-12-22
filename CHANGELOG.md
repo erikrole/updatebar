@@ -7,6 +7,19 @@
 
 ## Unreleased
 
+### Smart, fast, proactive
+- **Automatic updates** (Settings > Automatic updates, off by default): Refresh updates apps while they are closed, and again shortly after you quit one. It never quits an app to do it, and installs only the version the check found. Betas, major versions, apps another account installed, versions you skipped in the app itself, Low Power Mode and metered networks wait. A shutdown or restart is held up only for an app that is being replaced at that moment. A failing update is tried at most three times, a day apart. Apps can be left out one by one.
+- **Update when I quit it**: for an open app, from the row's details or right-click menu. Works with automatic updates off, and covers a routine follow-up release but not a major version that replaces the one you approved.
+- **Instant list**: the last results are saved and shown at launch, minus anything updated since, while the first check runs.
+- Refresh notices apps and command-line tools that change on disk and corrects the list without a network check. It retries an incomplete or overdue check when the network returns.
+- Update buttons work during a check. The check leaves rows that are installing alone.
+- Update all downloads up to three app archives ahead while it installs one at a time.
+- A source that fails keeps its last good answer for up to seven days, so a dropped request no longer hides an update or lets Homebrew contradict an app's own feed. The failure is still listed.
+- GitHub answers are reused for ten minutes, and a spent rate limit is not asked again until it resets. Check Now asks again.
+- Updates whose release notes mention a security fix are labelled and listed first. The list separates updates Refresh can finish from ones that end in another app.
+- Refresh reads the app back after installing and says so if the version didn't change. An app that updated itself in the meantime is left as it is.
+- Fixed: a cask version that appends the build number (OneDrive) no longer looks like an update.
+
 ### November 27 UI and UX pass
 - Row messages are neutral; only errors get an orange symbol (with a Copy button). Status green/orange now colours symbols, not caption text.
 - Update all shows a spinner only on the active row, "Waiting" on queued rows, and "Updating 2 of 7…" in the header and footer. Its tooltip names the running apps it will quit and reopen.
