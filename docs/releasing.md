@@ -41,6 +41,8 @@ The 0.1.8 bridge preserves `com.erole.UpdateBar`, the app filename and Developer
 
 [Refresh 0.1.10](https://github.com/erikrole/updatebar/releases/tag/v0.1.10) (build 13) shipped on 2026-12-22 from `8f163c17cc1f517057c0686bd21ade67185bd0a9`. Debug and Release suites each reported 168 tests, five skipped, zero failures. Notarization `1f3650ef-9a62-4263-a5d4-9acfcfd43d7e` was accepted. Before publication, the draft's assets were downloaded on a second Mac: digests matched, Gatekeeper accepted the app, and the ZIP's Sparkle signature verified against the public key in 0.1.9. `releases/latest/download/appcast.xml` serves 0.1.10 (13). The in-app update from 0.1.9 and unattended installs of real updates were not tested.
 
+[Refresh 0.1.11](https://github.com/erikrole/updatebar/releases/tag/v0.1.11) (build 14) shipped on 2026-12-28 from `a62dd1c82bce810345ecafbc6fcfc31d594ac0bc`. Debug and Release suites each passed 185 tests, with five opt-in live tests skipped and zero failures. Apple accepted notarization `54874b2e-d2bb-47c1-883c-2ac6e9da3891`. A second Mac verified all five draft downloads, the stapled ticket, Gatekeeper and the Sparkle signature against the installed 0.1.10 public key. After publication, all five public files matched the draft byte for byte. The latest appcast serves 0.1.11 (14) and its signed ZIP has SHA-256 `f0dfc6661bf782e7e224f81d3bcccd37850e9caa2c87129678b717af15a32167`. No live app installation or relaunch was performed.
+
 Version 0.1.1 (build 3) was published on 2026-10-23 at
 https://github.com/erikrole/UpdateBar/releases/tag/v0.1.1. It requires Apple Silicon
 and macOS 27 or later. The tag points to `eec5fb77b98a1a72d62442a51a26e1b7299c2df3`.
