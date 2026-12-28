@@ -22,6 +22,23 @@ struct CheckerResult: Codable, Sendable {
         covered[source]?.contains(bundleIdentifier) == true
     }
 
+    /// A covering source can say the app is current even when a fallback reports an update.
+    /// The menu and the app list must use the same answer before applying user preferences.
+    func decidingSource(for bundleIdentifier: String, among candidates: [AvailableUpdate]) -> UpdateSource? {
+        covered.keys.filter { isCovered(bundleIdentifier, by: $0) }.min() ?? candidates.map(\.source).min()
+    }
+
+    private func carryKey(_ bundleIdentifier: String, by source: UpdateSource) -> String {
+        "\(source.rawValue)|\(bundleIdentifier)"
+    }
+
+    /// Includes a cached index used after revalidation failed, even if that index could answer.
+    func isSavedAnswer(_ bundleIdentifier: String, by source: UpdateSource) -> Bool {
+        carriedSince[carryKey(bundleIdentifier, by: source)] != nil || failures.contains {
+            $0.source == source && ($0.affected.isEmpty || $0.affected.contains(bundleIdentifier))
+        }
+    }
+
     mutating func merge(_ other: CheckerResult) {
         updates += other.updates
         covered.merge(other.covered) { $0.union($1) }
@@ -50,7 +67,7 @@ struct CheckerResult: Codable, Sendable {
                 guard failure.affected.isEmpty || failure.affected.contains(id),
                       !merged.isCovered(id, by: source),
                       !merged.updates.contains(where: { $0.bundleIdentifier == id && $0.source == source }) else { continue }
-                let key = "\(source.rawValue)|\(id)"
+                let key = carryKey(id, by: source)
                 let since = previous.carriedSince[key] ?? now
                 guard now.timeIntervalSince(since) < Self.carryLimit else { continue }
 

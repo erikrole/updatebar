@@ -1,6 +1,26 @@
 import AppKit
 import Foundation
 
+enum AutomaticPause: Int, CaseIterable {
+    case hour, tomorrow, indefinitely
+
+    var title: String {
+        switch self {
+        case .hour: "For One Hour"
+        case .tomorrow: "Until Tomorrow"
+        case .indefinitely: "Until I Resume"
+        }
+    }
+
+    func deadline(from now: Date = Date(), calendar: Calendar = .current) -> Date {
+        switch self {
+        case .hour: now.addingTimeInterval(3600)
+        case .tomorrow: calendar.dateInterval(of: .day, for: now)?.end ?? now.addingTimeInterval(86400)
+        case .indefinitely: .distantFuture
+        }
+    }
+}
+
 /// Which updates Refresh may install by itself, and why the others wait.
 ///
 /// The rule is that nobody should notice it happening: never an app that is open, never something that could ask
@@ -8,6 +28,7 @@ import Foundation
 enum AutomaticUpdatePolicy {
     enum Hold: Equatable, Sendable {
         case needsAnotherApp, turnedOffForApp, inUse, major, prerelease, notYours, skippedInApp, alreadyTried, conditions
+        case savedAnswer, settling
 
         /// Why the row is waiting, when that is worth saying.
         var explanation: String? {
@@ -19,6 +40,8 @@ enum AutomaticUpdatePolicy {
             case .skippedInApp: "You skipped this version in the app, so it waits for you"
             case .turnedOffForApp: "Automatic updates are off for this app"
             case .conditions: "Waiting for a better connection or more power"
+            case .savedAnswer: "Waiting for a fresh check"
+            case .settling: "Checking that the app has finished quitting"
             case .needsAnotherApp, .alreadyTried: nil
             }
         }
@@ -66,6 +89,12 @@ struct AutomaticAttempt: Codable, Equatable, Sendable {
 
     func blocks(_ candidate: String, now: Date) -> Bool {
         version == candidate && (count >= Self.limit || now.timeIntervalSince(date) < Self.retryAfter)
+    }
+
+    var retryMessage: String {
+        if count >= Self.limit { return "Needs your attention after \(count) attempts. Try updating manually." }
+        let next = date.addingTimeInterval(Self.retryAfter)
+        return "Will retry on the next check after \(next.formatted(date: .abbreviated, time: .shortened))"
     }
 }
 
@@ -149,32 +178,45 @@ struct InstallOptions: Sendable {
 
 @MainActor
 enum AutomaticUpdates {
-    static func decision(for row: AppUpdate, open: OpenApps, store: UpdateStore) -> AutomaticUpdatePolicy.Decision {
-        AutomaticUpdatePolicy.decide(
+    static func decision(
+        for row: AppUpdate, open: OpenApps, store: UpdateStore, excluding: Set<String>? = nil
+    ) -> AutomaticUpdatePolicy.Decision {
+        guard row.installsInPlace else { return .hold(.needsAnotherApp) }
+        guard store.hasFreshAnswer(for: row) else { return .hold(.savedAnswer) }
+        guard store.settling[row.id] == nil else { return .hold(.settling) }
+        return AutomaticUpdatePolicy.decide(
             row,
             isInUse: open.contains(row.app),
             isOwned: store.environment.isOwned(row.app),
-            isExcluded: store.automaticExclusions.contains(row.id),
+            isExcluded: (excluding ?? store.automaticExclusions).contains(row.id),
             isSkippedInApp: store.environment.isSkippedInApp(row),
             attempt: store.automaticAttempts[row.id],
             conditions: store.environment.conditions()
         )
     }
 
+    static func eligible(in store: UpdateStore, open: OpenApps) -> [AppUpdate] {
+        store.readyRows.filter { decision(for: $0, open: open, store: store) == .install }
+    }
+
+    /// Also called when a queued item reaches the front. A pause, a new check or
+    /// an app opening during the previous download can change the decision.
+    static func shouldInstall(_ row: AppUpdate, in store: UpdateStore, open: OpenApps) -> Bool {
+        guard store.automaticPauseUntil == nil, !store.isSystemQuitting() else { return false }
+        if store.isMarkedForQuit(row) {
+            return store.settling[row.id] == nil && store.hasFreshAnswer(for: row)
+                && store.canUpdateOnQuit(row) && !open.contains(row.app)
+        }
+        return store.updatesAutomatically && decision(for: row, open: open, store: store) == .install
+    }
+
     /// Installs what the policy allows, plus rows marked "Update when I quit it" whose app has closed.
     static func run(_ store: UpdateStore) {
         // While the Mac logs out or shuts down every app is closing, and none of them for good.
-        guard store.canInstallUpdates, !store.isSystemQuitting() else { return }
+        guard store.canInstallUpdates, store.automaticPauseUntil == nil, !store.isSystemQuitting() else { return }
         guard store.updatesAutomatically || !store.updatesOnQuit.isEmpty else { return }
         let open = store.environment.openApps()
-        let targets = store.rows.filter { row in
-            // Quit moments ago: the app's own updater may be replacing it right now.
-            if store.settling[row.id] != nil { return false }
-            if store.isMarkedForQuit(row) { return store.canUpdateOnQuit(row) && !open.contains(row.app) }
-            return store.updatesAutomatically && decision(for: row, open: open, store: store) == .install
-        }
-        guard !targets.isEmpty else { return }
-        for row in targets { store.recordAutomaticAttempt(row) }
-        AppUpdateActions.install(targets, on: store, unattended: true)
+        let targets = store.readyRows.filter { shouldInstall($0, in: store, open: open) }
+        AppUpdateActions.install(targets, on: store, mode: .automatic)
     }
 }

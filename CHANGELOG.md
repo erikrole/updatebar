@@ -1,5 +1,13 @@
 # Changelog
 
+## Next release
+
+- Run **Update Closed Apps** once, or preview and choose apps before enabling automatic updates.
+- Pause automatic and on-quit updates for an hour, until tomorrow or until you resume.
+- Select the scanned app count to inspect sources, saved results and hidden updates.
+- Review the last 50 app update attempts and retry a failed release from History. Rows explain automatic retry timing and when manual intervention is needed.
+- Automatic and closed-app updates wait for a fresh answer and verify the approved release. Refresh checks the version on disk before reporting success.
+
 ## 0.1.10
 
 ### Smart, fast, proactive

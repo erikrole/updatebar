@@ -92,7 +92,7 @@ enum DMGInstaller {
             await release()
             if let copyError { throw copyError }
             try await verify(stage, bundleIdentifier: app.bundleIdentifier, teamID: teamID, installedVersion: app.shortVersion)
-            if let approved = options.approvedUpdate, let offered = AppScanner.readApp(at: stage), !isApproved(offered, by: approved) {
+            if let approved = options.approvedUpdate, !isApproved(AppScanner.readApp(at: stage), by: approved) {
                 throw Failure(message: InstallOptions.versionChanged)
             }
             _ = try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stage.path])
@@ -152,10 +152,9 @@ enum DMGInstaller {
         }
     }
 
-    /// "Latest" links can move on to a newer release, even a major one, before the source that lists them.
-    static func isApproved(_ offered: InstalledApp, by update: AvailableUpdate) -> Bool {
-        !VersionComparator.isNewer(offered.displayVersion, than: update.version)
-            || VersionComparator.isSameRelease(update.version, build: offered.buildVersion, of: offered.displayVersion)
+    /// A moving "latest" link can point to a newer release or a stale mirror.
+    static func isApproved(_ offered: InstalledApp?, by update: AvailableUpdate) -> Bool {
+        InstallVerification.matches(offered, update: update)
     }
 
     /// The app may have updated itself during the download. Never replace that with the same or an older version.

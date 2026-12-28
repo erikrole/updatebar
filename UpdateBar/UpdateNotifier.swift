@@ -31,11 +31,11 @@ enum UpdateNotifier {
     /// What hasn't been announced yet, recorded as announced. Updates about to install themselves are left out of
     /// both: they are reported when done, and if one fails the next check announces it.
     static func takeUnannounced(_ store: UpdateStore) -> (apps: [AppUpdate], tools: [ToolUpdate]) {
-        let open = store.updatesAutomatically ? store.environment.openApps() : OpenApps()
+        let open = store.updatesAutomatically || !store.updatesOnQuit.isEmpty ? store.environment.openApps() : OpenApps()
         let rows = (store.readyRows + store.handoffRows).filter { row in
             // Being installed right now. The check after it announces the update if that fails.
             if store.runningActions.contains(row.id) { return false }
-            return !store.updatesAutomatically || AutomaticUpdates.decision(for: row, open: open, store: store) != .install
+            return !AutomaticUpdates.shouldInstall(row, in: store, open: open)
         }
         let known = store.notifiedUpdateIDs
         let pending = Set(store.rows.map(\.update.id) + store.newReleaseTools.map(\.notificationID))
@@ -80,15 +80,15 @@ enum UpdateNotifier {
     }
 
     /// One quiet line after updates nobody had to click. Failures stay on their rows.
-    static func notifyAboutAutomaticInstalls(_ installed: [AppUpdate], store: UpdateStore) {
+    static func notifyAboutAutomaticInstalls(_ installed: [InstalledApp], store: UpdateStore) {
         guard store.notificationsEnabled, !installed.isEmpty, !isRunningTests else { return }
         let content = UNMutableNotificationContent()
-        if installed.count == 1, let row = installed.first {
-            content.title = "Updated \(row.app.name) to \(row.update.version)"
+        if installed.count == 1, let app = installed.first {
+            content.title = "Updated \(app.name) to \(app.displayVersion)"
             content.body = "It was closed, so Refresh updated it for you."
         } else {
             content.title = "Updated \(installed.count) apps"
-            content.body = installed.map(\.app.name).formatted(.list(type: .and))
+            content.body = installed.map(\.name).formatted(.list(type: .and))
         }
         deliver(content, identifier: "installed-\(Date().timeIntervalSince1970)")
     }

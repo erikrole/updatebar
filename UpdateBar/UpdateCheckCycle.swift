@@ -70,6 +70,7 @@ enum UpdateCheckCycle {
         store.generation += 1
         store.installedApps = snapshot.apps
         store.appCount = snapshot.apps.count
+        store.isShowingSavedResults = false
         store.lastResult = result
         store.failures = (snapshot.result.failures + snapshot.toolFailures)
             .sorted { ($0.source, $0.subject) < ($1.source, $1.subject) }
@@ -101,14 +102,13 @@ enum UpdateCheckCycle {
         store.openedPackages.formIntersection(live)
     }
 
-    /// Reads just-installed apps back from disk and drops their updates.
+    /// Remove only the updates confirmed by the installer's readback.
     @MainActor
-    static func settle(_ installed: [AppUpdate], in store: UpdateStore) {
-        for row in installed {
-            guard let now = AppScanner.readApp(at: row.app.url), now.bundleIdentifier == row.id,
-                  let index = store.installedApps.firstIndex(where: { $0.bundleIdentifier == row.id }) else { continue }
+    static func settle(_ installed: [InstalledApp], in store: UpdateStore) {
+        for now in installed {
+            guard let index = store.installedApps.firstIndex(where: { $0.id == now.id }) else { continue }
             store.installedApps[index] = now
-            store.lastResult.updates.removeAll { $0.bundleIdentifier == row.id && $0.isInstalled(in: now) }
+            store.lastResult.updates.removeAll { $0.bundleIdentifier == now.id && $0.isInstalled(in: now) }
         }
         store.generation += 1
         resolve(store)

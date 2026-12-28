@@ -22,17 +22,8 @@ enum UpdateResolver {
             guard let updates = updatesByApp[app.bundleIdentifier], !updates.isEmpty else { continue }
             let sorted = updates.sorted { $0.source < $1.source }
 
-            let decidingSource = UpdateSource.allCases.sorted().first { source in
-                result.isCovered(app.bundleIdentifier, by: source)
-            }
-
-            let chosen: AvailableUpdate?
-            if let decidingSource {
-                chosen = sorted.first { $0.source == decidingSource }
-            } else {
-                chosen = sorted.first
-            }
-            guard let chosen else { continue }
+            let source = result.decidingSource(for: app.bundleIdentifier, among: sorted)
+            guard let chosen = sorted.first(where: { $0.source == source }) else { continue }
             if skippedVersions[app.bundleIdentifier] == chosen.version { continue }
 
             rows.append(AppUpdate(

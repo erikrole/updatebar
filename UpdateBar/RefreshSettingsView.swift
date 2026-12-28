@@ -56,22 +56,46 @@ struct RefreshSettingsView: View {
                         Text("Not checked yet")
                     }
                 }
+                HStack {
+                    Button("Check Coverage…") { store.settingsSheet = .coverage }
+                    Button("Update History…") { store.settingsSheet = .history }
+                }
             }
 
             Section {
-                Toggle("Update apps automatically", isOn: $store.updatesAutomatically)
+                Toggle("Update apps automatically", isOn: Binding(
+                    get: { store.updatesAutomatically },
+                    set: { enabled in
+                        if enabled { store.settingsSheet = .automaticPreview }
+                        else { store.updatesAutomatically = false }
+                    }
+                ))
+                if let until = store.automaticPauseUntil {
+                    LabeledContent {
+                        Button("Resume") { store.resumeAutomaticUpdates() }
+                    } label: {
+                        Text(until == .distantFuture ? "Paused until you resume" :
+                                "Paused until \(until.formatted(date: .abbreviated, time: .shortened))")
+                    }
+                } else if store.updatesAutomatically || !store.updatesOnQuit.isEmpty {
+                    LabeledContent("Automatic and on-quit updates") {
+                        Menu("Pause") {
+                            ForEach(AutomaticPause.allCases, id: \.self) { choice in
+                                Button(choice.title) { store.pauseAutomaticUpdates(until: choice.deadline()) }
+                            }
+                        }.fixedSize()
+                    }
+                }
                 if store.updatesAutomatically {
-                    ForEach(automaticExclusions, id: \.id) { app in
-                        LabeledContent(app.name) {
-                            Button("Update automatically again") { store.setAutomaticUpdates(true, for: app.id) }
-                                .buttonStyle(.link)
-                        }
+                    LabeledContent(store.automaticExclusions.isEmpty ? "All eligible apps" :
+                                    "\(store.automaticExclusions.count) excluded") {
+                        Button("Choose Apps…") { store.settingsSheet = .automaticPreview }
                     }
                 }
             } header: {
                 Text("Automatic updates")
             } footer: {
-                Text("Refresh updates apps while they’re closed and never quits one to do it. Betas, major versions, apps installed by another account and anything that needs your password still wait for you, as do command-line tools. To leave an app out, open its update’s details in the menu.")
+                Text("Review which apps to include before turning this on. Refresh never quits apps automatically. Betas, major versions, apps installed by another account, tools and updates that require a password wait for you. Pausing lets the current install finish.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -149,6 +173,13 @@ struct RefreshSettingsView: View {
                 }
             }
         }
+        .sheet(item: $store.settingsSheet) { sheet in
+            switch sheet {
+            case .automaticPreview: AutomaticPreviewView(store: store)
+            case .coverage: CoverageView(store: store)
+            case .history: UpdateHistoryView(store: store)
+            }
+        }
         .confirmationDialog("Restore the previous app version?", isPresented: Binding(
             get: { recoveryTarget != nil }, set: { if !$0 { recoveryTarget = nil } }
         ), presenting: recoveryTarget) { app in
@@ -169,13 +200,6 @@ struct RefreshSettingsView: View {
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         guard let build = info?["CFBundleVersion"] as? String, build != short else { return short }
         return "\(short) (\(build))"
-    }
-
-    private var automaticExclusions: [(id: String, name: String)] {
-        store.automaticExclusions.map { id in
-            (id, store.installedApps.first { $0.bundleIdentifier == id }?.name ?? id)
-        }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var managedApps: [InstalledApp] {

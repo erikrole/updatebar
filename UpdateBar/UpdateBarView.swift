@@ -46,6 +46,12 @@ struct UpdateBarView: View {
 
     // MARK: - Header and footer
 
+    private func showSettings(_ sheet: UpdateStore.SettingsSheet? = nil) {
+        if let sheet { store.settingsSheet = sheet }
+        openSettings()
+        NSApp.activate()
+    }
+
     private var isBusy: Bool {
         store.isChecking || !store.runningActions.isEmpty || store.toolRun != nil
     }
@@ -90,12 +96,33 @@ struct UpdateBarView: View {
             }
             if let lastChecked = store.lastChecked {
                 // The view outlives popover closes; keep the relative time current.
-                TimelineView(.periodic(from: .now, by: 60)) { _ in
-                    Text("\(store.appCount) apps scanned · \(lastChecked.formatted(.relative(presentation: .named)))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                HStack(spacing: 8) {
+                    Button("\(store.appCount) apps scanned") { showSettings(.coverage) }
+                        .buttonStyle(.link)
+                        .help("See which apps were checked and which sources answered")
+                    TimelineView(.periodic(from: .now, by: 60)) { _ in
+                        Text("· \(lastChecked.formatted(.relative(presentation: .named)))")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Spacer(minLength: 0)
+                    if !store.updateHistory.isEmpty {
+                        Button("History") { showSettings(.history) }
+                            .buttonStyle(.link)
+                            .help("View app updates and retry failures")
+                    }
                 }
+                .font(.caption)
+            }
+            if let until = store.automaticPauseUntil {
+                HStack(spacing: 8) {
+                    Label(until == .distantFuture ? "Automatic updates paused" :
+                            "Paused until \(until.formatted(date: .abbreviated, time: .shortened))", systemImage: "pause.circle")
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("Resume") { store.resumeAutomaticUpdates() }.buttonStyle(.link)
+                }
+                .font(.caption)
             }
         }
         .padding(.horizontal, PopoverMetrics.gutter)
@@ -116,14 +143,14 @@ struct UpdateBarView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
-            Button {
-                openSettings()
-                NSApp.activate()
-            } label: {
+        let closed = store.appBatch == nil ? store.closedAppCount : 0
+        return HStack(spacing: 8) {
+            Button { showSettings() } label: {
                 Label("Settings…", systemImage: "gearshape")
+                    .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
+            .help("Settings… (⌘,)")
             .keyboardShortcut(",")
             Spacer(minLength: 0)
             if let batch = store.appBatch, batch.total > 1 {
@@ -132,13 +159,21 @@ struct UpdateBarView: View {
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(motion, value: batch)
-            } else if store.inPlaceUpdateCount > 1 {
-                Button("Update all (\(store.inPlaceUpdateCount))") {
-                    store.updateAllInPlace()
+            } else {
+                if closed > 0 {
+                    Button("Update closed apps (\(closed))") { store.updateClosedApps() }
+                        .disabled(!store.canInstallUpdates)
+                        .accessibilityLabel("Update \(closed) closed app\(closed == 1 ? "" : "s")")
+                        .help("Update eligible closed apps once without quitting apps or changing your settings.")
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!store.canInstallUpdates)
-                .help(updateAllHelp)
+                if store.inPlaceUpdateCount > 1 {
+                    Button("Update all (\(store.inPlaceUpdateCount))") {
+                        store.updateAllInPlace()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canInstallUpdates)
+                    .help(updateAllHelp)
+                }
             }
             Button("Quit") { NSApp.terminate(nil) }
                 .buttonStyle(.borderless)
@@ -253,10 +288,15 @@ struct UpdateBarView: View {
         )
         let afterQuit = open.hasOnlyHelper(of: row.app)
             ? "Updates once its background helper closes" : AutomaticUpdatePolicy.Hold.inUse.explanation
-        if waits {
+        if row.installsInPlace && !store.hasFreshAnswer(for: row) {
+            state.note = "Saved result · Waiting for a fresh check"
+        } else if store.automaticPauseUntil != nil {
+            if waits { state.note = "Update on quit paused" }
+        } else if waits {
             state.note = afterQuit
         } else if state.isOn, case let .hold(reason) = AutomaticUpdates.decision(for: row, open: open, store: store) {
             state.note = reason == .inUse ? afterQuit : reason.explanation
+            if reason == .alreadyTried { state.note = store.automaticAttempts[row.id]?.retryMessage }
             state.isWaitingForQuit = reason == .inUse
         }
         return state
@@ -282,7 +322,7 @@ struct UpdateBarView: View {
                     .font(.largeTitle)
                     .foregroundStyle(store.failures.isEmpty ? Color.secondary : Color.orange)
                     .accessibilityHidden(true)
-                Text(store.failures.isEmpty ? "Up to date" : "Check incomplete")
+                Text(store.failures.isEmpty ? "No updates found" : "Check incomplete")
                     .font(.headline)
                 Text(store.failures.isEmpty ? "New updates will appear here." : "Some sources could not be checked.")
                     .font(.caption)
@@ -563,7 +603,8 @@ private struct UpdateRow: View {
             if let message {
                 RowMessage(text: message, isError: messageIsError)
                     .padding(.leading, PopoverMetrics.detailInset)
-            } else if let note = automatic.note, state == .idle {
+            }
+            if let note = automatic.note, state == .idle, message == nil || messageIsError {
                 Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)

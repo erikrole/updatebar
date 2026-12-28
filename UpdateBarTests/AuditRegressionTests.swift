@@ -297,6 +297,12 @@ private actor Gate {
 
 @MainActor
 final class StoreRegressionTests: XCTestCase {
+    private func installed(_ row: AppUpdate) -> InstalledApp {
+        InstalledApp(bundleIdentifier: row.id, name: row.app.name, url: row.app.url,
+                     shortVersion: row.update.version, buildVersion: row.update.comparableVersion,
+                     sparkleFeedURL: nil, hasAppStoreReceipt: false)
+    }
+
     private func preferences() -> UserDefaults {
         let name = "UpdateBarTests.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
@@ -341,6 +347,7 @@ final class StoreRegressionTests: XCTestCase {
             if checks.increment() == 2 { refreshed.fulfill() }
             return result
         }, installApp: { row, _, _ in installed.append(row.id); return nil })
+        store.readInstalledApp = self.installed
         await store.checkNow(notify: false)
         XCTAssertEqual(store.inPlaceUpdateCount, 1)
         store.updateAllInPlace()
@@ -411,6 +418,7 @@ final class StoreRegressionTests: XCTestCase {
         }, installApp: { _, _, _ in
             _ = installs.increment(); installing.fulfill(); await installGate.wait(); return nil
         })
+        store.readInstalledApp = installed
         await store.checkNow(notify: false)
         let refresh = Task { await store.checkNow(notify: false) }
         await fulfillment(of: [checking], timeout: 2)
@@ -472,6 +480,7 @@ final class StoreRegressionTests: XCTestCase {
         }, installApp: { _, _, _ in
             _ = installs.increment(); started.fulfill(); await gate.wait(); return nil
         }, installTools: { _, _ in _ = tools.increment(); return .success })
+        store.readInstalledApp = installed
         await store.checkNow(notify: false)
         store.updateAllInPlace()
         store.updateAllInPlace()
@@ -500,6 +509,7 @@ final class StoreRegressionTests: XCTestCase {
             if installs.increment() == 2 { secondStarted.fulfill(); await gate.wait() }
             return nil
         }, installTools: { _, _ in _ = tools.increment(); return .success })
+        store.readInstalledApp = installed
         await store.checkNow(notify: false)
         store.updateAllInPlace()
         await fulfillment(of: [secondStarted], timeout: 2)
@@ -579,6 +589,7 @@ final class StoreRegressionTests: XCTestCase {
             _ = installs.increment()
             return row.app.bundleIdentifier == "test.App" ? "needs a password" : nil
         })
+        store.readInstalledApp = installed
         await store.checkNow(notify: false)
         store.updateAllInPlace()
         await fulfillment(of: [refreshed], timeout: 2)

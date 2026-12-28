@@ -346,6 +346,7 @@ final class ProactiveStoreTests: XCTestCase {
         })
         store.environment = environment(open: open)
         store.scan = { disk.value }
+        store.readInstalledApp = { row in disk.value.first { $0.id == row.id } }
         store.settleDelay = .milliseconds(20)
         await store.checkNow(notify: false)
         try await wait("the closed app") { store.rows.map(\.id) == ["test.Open"] && store.runningActions.isEmpty }
@@ -380,6 +381,7 @@ final class ProactiveStoreTests: XCTestCase {
             installs.add()
             return options.mayQuitApp || !options.isMajorApproved ? "not what was approved" : nil
         })
+        store.readInstalledApp = { app($0.id, $0.update.version) }
         store.environment = environment(open: open)
         store.scan = { [app()] }
         store.settleDelay = .milliseconds(20)
@@ -515,6 +517,7 @@ final class ProactiveStoreTests: XCTestCase {
                 return nil
             })
             store.environment = environment()
+            store.readInstalledApp = { app($0.id, $0.update.version) }
             XCTAssertNil(store.yieldToSystemQuit { }, "nothing is running")
             await store.checkNow(notify: false)
             try await wait("the first install") { installed.value.count == 1 && store.isReplacing == replacing }
@@ -543,6 +546,7 @@ final class ProactiveStoreTests: XCTestCase {
             return nil
         })
         store.environment = environment()
+        store.readInstalledApp = { app($0.id, $0.update.version) }
         await store.checkNow(notify: false)
         try await wait("the second batch") { installed.value == ["test.App", "test.Second"] }
         // Let the first batch's task return from its check.
@@ -564,6 +568,7 @@ final class ProactiveStoreTests: XCTestCase {
             while !finish.value { try? await Task.sleep(for: .milliseconds(5)) }
             return nil
         })
+        store.readInstalledApp = { app($0.id, $0.update.version) }
         await store.checkNow(notify: false)
         store.updateAllInPlace()
         XCTAssertNil(store.yieldToSystemQuit { })
@@ -613,6 +618,7 @@ final class ProactiveStoreTests: XCTestCase {
         store.environment.openApps = { OpenApps(paths: paths.value) }
         store.scan = { [app()] }
         store.settleDelay = .milliseconds(10)
+        store.readInstalledApp = { app($0.id, $0.update.version) }
         await store.checkNow(notify: false)
         store.runningAppsChanged()
         XCTAssertTrue(store.openApps.hasOnlyHelper(of: app()))
@@ -814,5 +820,186 @@ final class ArchiveDownloadsTests: XCTestCase {
         downloads.discard([url("a")])
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
+    }
+}
+
+extension ProactiveStoreTests {
+    func testOneTimeBatchNeverEnablesAutomationOrQuitsApps() async throws {
+        let ids = ["Closed", "Excluded", "Open", "Major", "Beta", "Package", "Helper", "Settling"]
+        let apps = ids.map { app($0) }
+        let updates = [update("Closed"), update("Excluded"), update("Open"), update("Major", "2.0"),
+                       update("Beta", channel: "beta"), update("Package", action: .pkgInstall(URL(filePath: "/tmp/test.pkg"))),
+                       update("Helper"), update("Settling")]
+        let defaults = preferences()
+        let checks = Calls()
+        var requests: [String] = []
+        let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
+            checks.add()
+            return .init(apps: apps, result: CheckerResult(updates: updates))
+        }, installApp: { row, options, _ in
+            XCTAssertFalse(options.mayQuitApp)
+            XCTAssertFalse(options.isMajorApproved)
+            XCTAssertEqual(options.approvedUpdate, row.update)
+            requests.append(row.id)
+            return nil
+        })
+        store.environment = environment()
+        store.environment.openApps = {
+            OpenApps(identifiers: ["Open"], paths: [app("Helper").url.resolvingSymlinksInPath().path + "/Contents/Helper"])
+        }
+        store.readInstalledApp = { app($0.id, $0.update.version) }
+        store.runningAppsChanged()
+        store.setAutomaticUpdates(false, for: "Excluded")
+        store.settling["Settling"] = UUID()
+        await store.checkNow(notify: false)
+        XCTAssertEqual(store.closedAppCount, 1)
+        store.updateClosedApps()
+        store.updateClosedApps()
+        XCTAssertEqual(store.runningActions, ["Closed"])
+        try await wait("closed batch recheck") { checks.value == 2 && !store.isChecking }
+        XCTAssertEqual(requests, ["Closed"])
+        XCTAssertFalse(store.updatesAutomatically)
+        XCTAssertFalse(defaults.bool(forKey: UpdateStore.Keys.automatic))
+        XCTAssertTrue(store.automaticAttempts.isEmpty)
+        XCTAssertEqual(store.updateHistory.first?.details?.mode, .closedApps)
+    }
+
+    func testExclusionsApplyBeforeFirstAutomaticInstall() async throws {
+        let defaults = preferences()
+        let checks = Calls()
+        var requests: [String] = []
+        let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
+            let active = checks.add() == 1
+            return .init(apps: [app(), app("Other")], result: CheckerResult(updates: active ? [update(), update("Other")] : [update()]))
+        }, installApp: { row, _, _ in requests.append(row.id); return nil })
+        store.environment = environment()
+        store.readInstalledApp = { app($0.id, $0.update.version) }
+        await store.checkNow(notify: false)
+        let excluded = Set(["test.App"])
+        let preview = store.readyRows.filter {
+            AutomaticUpdates.decision(for: $0, open: store.openApps, store: store, excluding: excluded) == .install
+        }
+        XCTAssertEqual(preview.map(\.id), ["Other"])
+        XCTAssertFalse(store.updatesAutomatically)
+        XCTAssertTrue(store.automaticExclusions.isEmpty)
+        XCTAssertTrue(requests.isEmpty)
+        store.enableAutomaticUpdates(excluding: excluded)
+        XCTAssertEqual(store.runningActions, ["Other"])
+        try await wait("the first automatic batch") { checks.value == 2 && !store.isChecking }
+        XCTAssertEqual(requests, ["Other"])
+        XCTAssertEqual(UpdateStore(defaults: defaults).automaticExclusions, excluded)
+    }
+
+    func testPauseAppliesBetweenInstallsAndSurvivesRelaunch() async throws {
+        let defaults = preferences(automatic: true), checks = Calls()
+        let snapshot = UpdateStore.CheckSnapshot(apps: [app("First"), app("Second")],
+                                                  result: CheckerResult(updates: [update("First"), update("Second")]))
+        var requests: [String] = []
+        let finish = Box(false)
+        let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
+            checks.add()
+            return snapshot
+        }, installApp: { row, _, _ in
+            requests.append(row.id)
+            while !finish.value { await Task.yield() }
+            return nil
+        })
+        store.environment = environment()
+        store.readInstalledApp = { app($0.id, $0.update.version) }
+        await store.checkNow(notify: false)
+        try await wait("first app started") { !requests.isEmpty }
+        store.pauseAutomaticUpdates(until: .distantFuture)
+        finish.value = true
+        try await wait("the paused batch") { checks.value == 2 && !store.isChecking }
+        XCTAssertEqual(requests, ["First"])
+        XCTAssertNil(store.automaticAttempts["Second"])
+        XCTAssertEqual(store.updateHistory.map(\.name), ["First"])
+
+        let restored = UpdateStore(defaults: defaults, collect: { _, _, _ in
+            checks.add()
+            return snapshot
+        }, installApp: { row, _, _ in requests.append(row.id); return "Offline" })
+        restored.environment = environment()
+        XCTAssertEqual(restored.automaticPauseUntil, .distantFuture)
+        await restored.checkNow(notify: false)
+        let second = try XCTUnwrap(restored.rows.first { $0.id == "Second" })
+        restored.setUpdateOnQuit(true, for: second)
+        XCTAssertTrue(restored.runningActions.isEmpty)
+        restored.resumeAutomaticUpdates()
+        try await wait("scheduled update after resume") { checks.value == 4 && !restored.isChecking }
+        XCTAssertEqual(requests, ["First", "Second"])
+        XCTAssertNil(defaults.object(forKey: UpdateStore.Keys.automaticPauseUntil))
+        XCTAssertEqual(restored.updateHistory.first?.details?.mode, .onQuit)
+    }
+
+    func testPauseChoicesAndExpiration() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Chicago"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 1)))
+        XCTAssertEqual(AutomaticPause.hour.deadline(from: now), now.addingTimeInterval(3600))
+        let tomorrow = AutomaticPause.tomorrow.deadline(from: now, calendar: calendar)
+        XCTAssertEqual(calendar.component(.day, from: tomorrow), 9)
+        XCTAssertEqual(calendar.component(.hour, from: tomorrow), 0)
+        XCTAssertEqual(AutomaticPause.indefinitely.deadline(), .distantFuture)
+        let defaults = preferences()
+        defaults.set(Date.distantPast, forKey: UpdateStore.Keys.automaticPauseUntil)
+        let store = UpdateStore(defaults: defaults)
+        XCTAssertNil(store.automaticPauseUntil)
+        store.pauseAutomaticUpdates(until: Date(timeIntervalSinceNow: 3600))
+        XCTAssertNotNil(UpdateStore(defaults: defaults).automaticPauseUntil)
+        store.pauseAutomaticUpdates(until: Date.distantPast)
+        try await wait("automatic resume") { store.automaticPauseUntil == nil }
+        XCTAssertNil(defaults.object(forKey: UpdateStore.Keys.automaticPauseUntil))
+    }
+
+    func testSavedAnswersWaitForFreshConfirmationEvenOnQuit() async throws {
+        let checks = Calls(), installs = Calls()
+        let failure = CheckFailure(source: .homebrew, subject: "Homebrew", message: "Offline")
+        let store = UpdateStore(defaults: preferences(automatic: true), collect: { _, _, _ in
+            switch checks.add() {
+            case 1: return .init(apps: [app()], result: CheckerResult(failures: [failure]))
+            case 2: return .init(apps: [app()], result: CheckerResult(updates: [update()]))
+            default: return .init(apps: [app("test.App", "1.1")])
+            }
+        }, installApp: { _, _, _ in installs.add(); return nil })
+        store.environment = environment()
+        store.readInstalledApp = { app($0.id, $0.update.version) }
+        store.installedApps = [app()]
+        store.lastResult = CheckerResult(updates: [update()])
+        store.isShowingSavedResults = true
+        UpdateCheckCycle.resolve(store)
+        store.setUpdateOnQuit(true, for: try XCTUnwrap(store.rows.first))
+        XCTAssertTrue(store.runningActions.isEmpty)
+        await store.checkNow(notify: false)
+        XCTAssertEqual(store.rows.count, 1)
+        XCTAssertEqual(store.closedAppCount, 0)
+        XCTAssertTrue(store.runningActions.isEmpty)
+        XCTAssertTrue(store.automaticAttempts.isEmpty)
+        XCTAssertEqual(UpdateNotifier.takeUnannounced(store).apps.count, 1)
+        await store.checkNow(notify: false)
+        try await wait("confirmed install") { checks.value == 3 && !store.isChecking }
+        XCTAssertEqual(installs.value, 1)
+    }
+
+    func testWrongReadbackIsAFailureAndRetryStateIsDurable() async throws {
+        let defaults = preferences(automatic: true), checks = Calls()
+        let store = UpdateStore(defaults: defaults, collect: { _, _, _ in
+            checks.add()
+            return .init(apps: [app()], result: CheckerResult(updates: [update("test.App", "1.5")]))
+        }, installApp: { _, _, _ in nil })
+        store.environment = environment()
+        store.readInstalledApp = { app($0.id, "1.4") }
+        await store.checkNow(notify: false)
+        try await wait("verification failure") { checks.value == 2 && !store.isChecking }
+        XCTAssertTrue(store.failedActions.contains("test.App"))
+        XCTAssertTrue(store.recentInstalls.isEmpty)
+        let restored = UpdateStore(defaults: defaults)
+        XCTAssertTrue(restored.updateHistory.first?.details?.failure?.contains("1.4") == true)
+        let attempt = try XCTUnwrap(restored.automaticAttempts["test.App"])
+        XCTAssertTrue(attempt.retryMessage.contains("Will retry"))
+        let row = try XCTUnwrap(store.rows.first)
+        restored.recordAutomaticAttempt(row)
+        restored.recordAutomaticAttempt(row)
+        XCTAssertTrue(restored.automaticAttempts[row.id]?.retryMessage.contains("Needs your attention") == true)
     }
 }

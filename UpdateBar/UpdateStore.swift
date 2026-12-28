@@ -24,6 +24,12 @@ final class UpdateStore {
     var failures: [CheckFailure] = []
     var appCount = 0
     var lastChecked: Date?
+    var isShowingSavedResults = false
+    enum SettingsSheet: String, Identifiable {
+        case coverage, history, automaticPreview
+        var id: Self { self }
+    }
+    var settingsSheet: SettingsSheet?
     var isChecking = false
     var runningActions: Set<String> = []
     var actionMessages: [String: String] = [:]
@@ -35,8 +41,8 @@ final class UpdateStore {
     var activeAppID: String?
     /// How far an app batch has got, for "Updating 2 of 7…".
     var appBatch: BatchProgress?
-    /// The last few in-place installs, newest first.
-    var recentInstalls: [RecentInstall]
+    /// Verified installations and failed attempts, newest first.
+    var updateHistory: [RecentInstall]
     /// Apps hidden until a date ("Remind me in a week").
     var snoozedUntil: [String: Date]
 
@@ -49,13 +55,16 @@ final class UpdateStore {
     }
     /// Apps left out of automatic updates.
     private(set) var automaticExclusions: Set<String>
+    /// A pause covers both scheduled updates and requests to install on quit.
+    private(set) var automaticPauseUntil: Date?
+    @ObservationIgnored private var resumeTask: Task<Void, Never>?
     /// Updates marked "Update when I quit it": the version that was approved, by bundle ID.
     private(set) var updatesOnQuit: [String: String]
     /// What Refresh last tried by itself, per app, so a failing update isn't retried on every check.
     private(set) var automaticAttempts: [String: AutomaticAttempt]
     /// Apps that quit moments ago and may be finishing their own update. The value is that quit's own mark, so a
     /// second quit restarts the wait.
-    @ObservationIgnored var settling: [String: UUID] = [:]
+    var settling: [String: UUID] = [:]
     /// What was running when last looked at. The view reads this, since launches don't redraw it by themselves.
     private(set) var openApps = OpenApps()
     /// An unattended batch is running, and whether its current app is being replaced right now.
@@ -70,6 +79,9 @@ final class UpdateStore {
     @ObservationIgnored private var runningAppsObserver: NSKeyValueObservation?
     @ObservationIgnored var settleDelay: Duration = .seconds(20)
     @ObservationIgnored var environment = AppEnvironment()
+    @ObservationIgnored var readInstalledApp: @MainActor (AppUpdate) -> InstalledApp? = {
+        AppScanner.readApp(at: $0.app.url)
+    }
     /// Starts downloads for a batch ahead of time. Nil in tests, whose fixture URLs must never be fetched.
     @ObservationIgnored var downloads: ArchiveDownloads?
     @ObservationIgnored private var archive: CheckArchive?
@@ -84,13 +96,6 @@ final class UpdateStore {
     struct BatchProgress: Equatable, Sendable {
         var done: Int
         var total: Int
-    }
-
-    struct RecentInstall: Codable, Equatable, Identifiable, Sendable {
-        var name: String
-        var version: String
-        var date: Date
-        var id: String { "\(name)|\(version)|\(date.timeIntervalSince1970)" }
     }
 
     var checkIntervalHours: Int {
@@ -152,13 +157,14 @@ final class UpdateStore {
         static let recent = "recentInstalls"
         static let automatic = "updatesAutomatically"
         static let automaticExclusions = "automaticExclusions"
+        static let automaticPauseUntil = "automaticPauseUntil"
         static let automaticAttempts = "automaticAttempts"
         static let updatesOnQuit = "updatesOnQuit"
     }
 
     static let installerBundleID = "com.apple.installer"
     static let snoozeInterval: TimeInterval = 7 * 24 * 60 * 60
-    static let recentLimit = 5
+    static let recentLimit = 50
 
     init(
         defaults: UserDefaults = .standard,
@@ -186,10 +192,15 @@ final class UpdateStore {
             .filter { $0.value > Date() }
         updatesAutomatically = defaults.bool(forKey: Keys.automatic)
         automaticExclusions = Set(defaults.stringArray(forKey: Keys.automaticExclusions) ?? [])
+        if let date = defaults.object(forKey: Keys.automaticPauseUntil) as? Date, date > Date() {
+            automaticPauseUntil = date
+        } else {
+            defaults.removeObject(forKey: Keys.automaticPauseUntil)
+        }
         automaticAttempts = defaults.data(forKey: Keys.automaticAttempts)
             .flatMap { try? JSONDecoder().decode([String: AutomaticAttempt].self, from: $0) } ?? [:]
         updatesOnQuit = defaults.dictionary(forKey: Keys.updatesOnQuit) as? [String: String] ?? [:]
-        recentInstalls = defaults.data(forKey: Keys.recent)
+        updateHistory = defaults.data(forKey: Keys.recent)
             .flatMap { try? JSONDecoder().decode([RecentInstall].self, from: $0) } ?? []
     }
 
@@ -227,7 +238,7 @@ final class UpdateStore {
         if !failures.isEmpty { return "Some updates couldn’t be checked" }
         if lastChecked == nil { return "Waiting to check for updates" }
         if !requestedTools.isEmpty || !dependencyTools.isEmpty { return "Tool maintenance available" }
-        return "Everything is up to date"
+        return "No updates found"
     }
 
     /// Sparkle apps whose feeds publish betas, for the beta toggles.
@@ -258,6 +269,7 @@ final class UpdateStore {
     /// `archive` keeps results across launches. Only the menu bar app passes one.
     func start(archive: CheckArchive? = nil) {
         self.archive = archive
+        scheduleAutomaticResume()
         // Notification permission is asked the first time there is an update to
         // announce, so the prompt arrives with context.
         scheduleChecks()
@@ -289,6 +301,7 @@ final class UpdateStore {
         )
         // A check that finished first knows better.
         guard lastChecked == nil else { return }
+        isShowingSavedResults = true
         publish(current, failures: saved.failures)
         lastChecked = saved.date
     }
@@ -406,7 +419,7 @@ final class UpdateStore {
         guard isUnattended else { return nil }
         systemWillQuit()
         guard isReplacing else {
-            for id in runningActions { forgetAutomaticAttempt(id) }
+            if let activeAppID { forgetAutomaticAttempt(activeAppID) }
             return .terminateNow
         }
         stopUnattended = finished
@@ -444,12 +457,6 @@ final class UpdateStore {
         }
     }
 
-    func recordInstall(_ row: AppUpdate, at date: Date = Date()) {
-        recentInstalls.insert(RecentInstall(name: row.app.name, version: row.update.version, date: date), at: 0)
-        recentInstalls = Array(recentInstalls.prefix(Self.recentLimit))
-        if let data = try? JSONEncoder().encode(recentInstalls) { defaults.set(data, forKey: Keys.recent) }
-    }
-
     func checkNow(refreshAfterCurrent: Bool = false, notify: Bool = true) async {
         await UpdateCheckCycle.checkNow(self, refreshAfterCurrent: refreshAfterCurrent, notify: notify)
     }
@@ -469,6 +476,47 @@ final class UpdateStore {
     }
 
     // MARK: - Automatic updates
+
+    /// Commit the preview's exclusions before enabling the first batch.
+    func enableAutomaticUpdates(excluding excluded: Set<String>) {
+        automaticExclusions = excluded
+        defaults.set(Array(excluded), forKey: Keys.automaticExclusions)
+        if updatesAutomatically { AutomaticUpdates.run(self) }
+        else { updatesAutomatically = true }
+    }
+
+    func pauseAutomaticUpdates(until deadline: Date) {
+        automaticPauseUntil = deadline
+        defaults.set(deadline, forKey: Keys.automaticPauseUntil)
+        scheduleAutomaticResume()
+    }
+
+    private func scheduleAutomaticResume() {
+        resumeTask?.cancel()
+        guard let deadline = automaticPauseUntil, deadline != .distantFuture else { return }
+        resumeTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            } catch { return }
+            guard let self, self.automaticPauseUntil == deadline else { return }
+            if deadline > Date() { self.scheduleAutomaticResume() }
+            else { self.resumeAutomaticUpdates() }
+        }
+    }
+
+    func resumeAutomaticUpdates() {
+        resumeTask?.cancel()
+        resumeTask = nil
+        automaticPauseUntil = nil
+        defaults.removeObject(forKey: Keys.automaticPauseUntil)
+        guard updatesAutomatically || !updatesOnQuit.isEmpty else { return }
+        if isChecking { return } // Its completion runs the policy.
+        if let lastChecked, Date().timeIntervalSince(lastChecked) > TimeInterval(checkIntervalHours * 3600) {
+            Task { await checkNow(notify: false) }
+        } else {
+            AutomaticUpdates.run(self)
+        }
+    }
 
     func setAutomaticUpdates(_ enabled: Bool, for bundleIdentifier: String) {
         if enabled { automaticExclusions.remove(bundleIdentifier) } else { automaticExclusions.insert(bundleIdentifier) }
@@ -596,6 +644,19 @@ final class UpdateStore {
 
     func updateAllInPlace() {
         AppUpdateActions.updateAllInPlace(self)
+    }
+
+    var closedAppCount: Int { AutomaticUpdates.eligible(in: self, open: openApps).count }
+
+    /// A one-time request. It neither enables future installs nor authorizes quitting an app.
+    func updateClosedApps() {
+        guard canInstallUpdates, !isSystemQuitting() else { return }
+        let closed = AutomaticUpdates.eligible(in: self, open: environment.openApps())
+        guard !closed.isEmpty else {
+            showBanner("No closed apps are ready to update.", isWarning: false, isNotice: true)
+            return
+        }
+        AppUpdateActions.install(closed, on: self, mode: .closedApps)
     }
 
     var inPlaceUpdateCount: Int { readyRows.count }

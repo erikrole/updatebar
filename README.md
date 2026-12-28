@@ -39,6 +39,19 @@ is used.
 - Can update apps automatically while they are closed (Settings > Automatic updates, off
   by default). It never quits an app; betas, major versions and anything that could need a
   password wait for you. Any open app can also be set to update when you quit it.
+- **Update closed apps** runs once, without changing your settings or quitting an app. It uses
+  the same eligibility rules as automatic updates, including your exclusions. Right-click
+  the menu bar icon for **Update Closed Apps** or use the button in the popover.
+- Preview the first automatic batch before turning it on. Use **Choose Apps** in Settings
+  to change exclusions later. Pause from Settings or the menu bar for an hour, until local
+  midnight, or until you resume. The current app can finish. Scheduled and on-quit
+  updates wait, even across relaunches. Manual actions remain available.
+- Click **apps scanned** to search by app or source and see current, unavailable, saved
+  and hidden results. A saved answer can keep a row visible while its source is down.
+  Automatic and closed-app installs wait for fresh confirmation.
+- **History** shows the last 50 app update attempts on this Mac, including versions,
+  method, time and any failure. Retry uses the matching release from the current check.
+  A failed automatic update shows when it can retry or when it needs your attention.
 - Shows the last results at once after a launch, follows apps that change on disk without a
   network check, and retries when the network returns.
 - Per-app beta opt-in for Sparkle apps whose feeds publish pre-release channels

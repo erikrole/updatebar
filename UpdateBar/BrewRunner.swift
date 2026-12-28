@@ -173,15 +173,22 @@ enum BrewAppInstaller {
         updateIndex: () async -> BrewRunner.Outcome,
         fetch: () async -> BrewRunner.Outcome
     ) async -> BrewRunner.Outcome {
-        if await offered().map(VersionComparator.normalize) != version {
+        var selected = await offered()
+        if selected.map(VersionComparator.normalize) != version {
             // `brew update` also fails over an unrelated broken tap, so the version decides, not its exit status.
             let refresh = await updateIndex()
-            guard await offered().map(VersionComparator.normalize) == version else {
+            selected = await offered()
+            guard selected.map(VersionComparator.normalize) == version else {
                 if case .failure = refresh { return refresh }
                 return .failure(InstallOptions.versionChanged)
             }
         }
-        return await fetch()
+        let result = await fetch()
+        guard case .success = result else { return result }
+        // Another Homebrew process may have refreshed the index during the download.
+        // Compare the full cask version here, including any comma-separated build.
+        guard await offered() == selected else { return .failure(InstallOptions.versionChanged) }
+        return .success
     }
 
     static func lifecycle(

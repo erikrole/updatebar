@@ -111,7 +111,9 @@ private final class SilentUserDriver: NSObject, SPUUserDriver {
     /// Sparkle reads the feed again, so what it offers may not be what the policy approved.
     private func objection(to item: SUAppcastItem) -> String? {
         guard let approved = options.approvedUpdate else { return nil }
-        if ![item.versionString, item.displayVersionString].contains(approved.comparableVersion) { return InstallOptions.versionChanged }
+        guard InstallVerification.matchesSparkleOffer(
+            build: item.versionString, version: item.displayVersionString, channel: item.channel, approved: approved
+        ) else { return InstallOptions.versionChanged }
         if item.isMajorUpgrade, !options.isMajorApproved { return "\(appName) calls this a major upgrade, so it waits for you." }
         // Packages always need an administrator's password, whoever owns the app.
         if item.installationType != "application" { return "This update needs your password. Press Update to install it." }

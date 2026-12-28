@@ -355,10 +355,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let check = NSMenuItem(title: store.isChecking ? "Checking…" : "Check Now", action: #selector(menuCheckNow), keyEquivalent: "")
         check.isEnabled = !store.isChecking
         menu.addItem(check)
+        store.runningAppsChanged()
+        let closed = store.closedAppCount
+        if closed > 0 {
+            let item = NSMenuItem(title: "Update Closed Apps (\(closed))", action: #selector(menuUpdateClosed), keyEquivalent: "")
+            item.isEnabled = store.canInstallUpdates
+            menu.addItem(item)
+        }
         if store.inPlaceUpdateCount > 1 {
             let all = NSMenuItem(title: "Update All (\(store.inPlaceUpdateCount))", action: #selector(menuUpdateAll), keyEquivalent: "")
             all.isEnabled = store.canInstallUpdates
             menu.addItem(all)
+        }
+        if store.automaticPauseUntil != nil {
+            menu.addItem(NSMenuItem(title: "Resume Automatic Updates", action: #selector(menuResume), keyEquivalent: ""))
+        } else if store.updatesAutomatically || !store.updatesOnQuit.isEmpty {
+            let item = NSMenuItem(title: "Pause Automatic Updates", action: nil, keyEquivalent: "")
+            let choices = NSMenu()
+            for choice in AutomaticPause.allCases {
+                let entry = NSMenuItem(title: choice.title, action: #selector(menuPause(_:)), keyEquivalent: "")
+                entry.target = self
+                entry.tag = choice.rawValue
+                choices.addItem(entry)
+            }
+            item.submenu = choices
+            menu.addItem(item)
         }
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ","))
@@ -376,6 +397,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     @objc private func menuUpdateAll() {
         store.updateAllInPlace()
+    }
+
+    @objc private func menuUpdateClosed() {
+        store.updateClosedApps()
+    }
+
+    @objc private func menuPause(_ sender: NSMenuItem) {
+        guard let choice = AutomaticPause(rawValue: sender.tag) else { return }
+        store.pauseAutomaticUpdates(until: choice.deadline())
+    }
+
+    @objc private func menuResume() {
+        store.resumeAutomaticUpdates()
     }
 
     @objc private func menuOpenSettings() {

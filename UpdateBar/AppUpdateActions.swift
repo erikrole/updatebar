@@ -65,9 +65,12 @@ enum AppUpdateActions {
     /// so brew doesn't lock against itself and installers don't compete.
     ///
     /// Installs may start while a check runs: the check leaves reserved rows alone, and the pass requested at the
-    /// end replaces whatever it read mid-install. `unattended` installs never quit an app and stay quiet.
-    static func install(_ targets: [AppUpdate], on store: UpdateStore, unattended: Bool = false) {
+    /// end replaces whatever it read mid-install. A one-time closed-app batch uses the same installer
+    /// restrictions as a scheduled update, without scheduling retries or changing preferences.
+    static func install(_ targets: [AppUpdate], on store: UpdateStore, mode: InstallMode = .manual) {
         guard store.canInstallUpdates, !targets.isEmpty else { return }
+        let unattended = mode == .automatic || mode == .onQuit
+        let closedOnly = mode != .manual
         // Reserve the entire batch before yielding: buttons and queued tasks cannot
         // start a second installer or a competing Homebrew formula upgrade.
         let ids = targets.map(\.id)
@@ -87,14 +90,17 @@ enum AppUpdateActions {
         }
         Task {
             var failed: [String] = []
-            var updated: [AppUpdate] = []
+            var updated: [InstalledApp] = []
             /// Nothing to report: opened first, replaced by another version, already done, or stopped.
             var quiet: Set<String> = []
-            var alreadyDone: [AppUpdate] = []
+            var alreadyDone: [InstalledApp] = []
             for (index, target) in targets.enumerated() {
-                if store.stopUnattended != nil {
+                if store.stopUnattended != nil
+                    || (unattended && !AutomaticUpdates.shouldInstall(target, in: store, open: store.environment.openApps()))
+                    || (mode == .closedApps && AutomaticUpdates.decision(
+                        for: target, open: store.environment.openApps(), store: store
+                    ) != .install) {
                     quiet.insert(target.id)
-                    store.forgetAutomaticAttempt(target.id)
                     store.setProgress(nil, for: target.id)
                     continue
                 }
@@ -103,7 +109,7 @@ enum AppUpdateActions {
                 if let now = AppScanner.readApp(at: row.app.url), now.bundleIdentifier == row.id, !now.hasSameVersion(as: row.app) {
                     if row.update.isInstalled(in: now) {
                         quiet.insert(row.id)
-                        alreadyDone.append(row)
+                        alreadyDone.append(now)
                         store.clearQuitMark(row.id)
                         store.setProgress(nil, for: row.id)
                         store.downloads?.discard([row.archiveURL].compactMap { $0 })
@@ -114,10 +120,14 @@ enum AppUpdateActions {
                 store.appBatch?.done = index
                 store.activeAppID = row.id
                 store.setProgress("Starting update…", for: row.id)
+                let requestedOnQuit = unattended && store.isMarkedForQuit(row)
+                let historyMode: InstallMode = requestedOnQuit ? .onQuit : mode
+                if unattended { store.recordAutomaticAttempt(row) }
                 let options = InstallOptions(
-                    channels: store.betaChannels(for: row.id), mayQuitApp: !unattended,
-                    approvedUpdate: unattended ? row.update : nil,
-                    isMajorApproved: store.updatesOnQuit[row.id] == row.update.version, willReplace: { store.isReplacing = true }
+                    channels: store.betaChannels(for: row.id), mayQuitApp: !closedOnly,
+                    approvedUpdate: closedOnly ? row.update : nil,
+                    isMajorApproved: requestedOnQuit && store.updatesOnQuit[row.id] == row.update.version,
+                    willReplace: { store.isReplacing = true }
                 )
                 let message = await store.installApp(row, options) { status in
                     guard store.activeAppID == row.id else { return }
@@ -127,23 +137,27 @@ enum AppUpdateActions {
                 store.isReplacing = false
                 // An install that stopped early leaves its download behind, and its progress would replace the error.
                 store.downloads?.discard([row.archiveURL].compactMap { $0 })
-                if unattended, message == InstallOptions.appInUse {
+                if closedOnly, message == InstallOptions.appInUse {
                     // The mark, if there is one, stays for the next quit.
                     store.setProgress(nil, for: row.id)
-                    store.forgetAutomaticAttempt(row.id)
+                    if unattended { store.forgetAutomaticAttempt(row.id) }
                     quiet.insert(row.id)
                     continue
                 }
-                if unattended, message == InstallOptions.versionChanged {
+                if closedOnly, message == InstallOptions.versionChanged {
                     // The attempt stays on record. If the check and the installer keep disagreeing, the mark goes too.
                     store.setProgress(nil, for: row.id)
-                    if store.automaticAttempts[row.id].map({ $0.count > 1 }) ?? true { store.clearQuitMark(row.id) }
+                    if requestedOnQuit, let attempt = store.automaticAttempts[row.id], attempt.count > 1 {
+                        store.clearQuitMark(row.id)
+                    }
                     quiet.insert(row.id)
                     continue
                 }
                 store.clearQuitMark(row.id)
-                if let message = message ?? unchangedMessage(row) {
+                let installed = message == nil && row.installsInPlace ? store.readInstalledApp(row) : nil
+                if let message = message ?? InstallVerification.failure(for: row, installed: installed, unattended: closedOnly) {
                     store.setFailure(message, for: row.id)
+                    store.recordInstall(row, mode: historyMode, failure: message)
                     failed.append(row.app.name)
                 } else if case .pkgInstall = row.update.action {
                     // The installer window is the next step; leave its notice on the row
@@ -151,16 +165,21 @@ enum AppUpdateActions {
                     store.setProgress(PKGInstaller.openedNotice, for: row.id)
                     store.openedPackages.insert(row.id)
                     store.handoffWatch.insert(UpdateStore.installerBundleID)
-                } else {
+                } else if let installed {
                     store.setProgress(nil, for: row.id)
-                    store.recordInstall(row)
-                    updated.append(row)
+                    store.recordInstall(row, mode: historyMode, installedVersion: installed.displayVersion,
+                                        installedBuild: installed.buildVersion)
+                    updated.append(installed)
                 }
                 // Keep the batch reserved until every installer has finished.
             }
             let total = targets.count - quiet.count
             if total == 0 {
-                if !unattended { store.showBanner("Already up to date", isWarning: false) }
+                if mode == .closedApps {
+                    store.showBanner("No closed apps were updated. Checking again…", isWarning: false, isNotice: true)
+                } else if !unattended {
+                    store.showBanner("Already up to date", isWarning: false)
+                }
             } else if failed.isEmpty {
                 let packages = targets.filter { !$0.installsInPlace }.count
                 let text = packages > 0
@@ -193,13 +212,6 @@ enum AppUpdateActions {
             if let stopped { return stopped() }
             await store.checkNow(refreshAfterCurrent: true)
         }
-    }
-
-    /// An installer can report success without replacing anything. Read the app back before saying it worked.
-    private static func unchangedMessage(_ row: AppUpdate) -> String? {
-        guard row.installsInPlace, let now = AppScanner.readApp(at: row.app.url),
-              now.hasSameVersion(as: row.app) else { return nil }
-        return "The installer finished, but \(row.app.name) is still \(row.app.displayVersion)."
     }
 
     static func installUpdate(
