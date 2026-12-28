@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 0.1.11
 
 - Run **Update Closed Apps** once, or preview and choose apps before enabling automatic updates.
 - Pause automatic and on-quit updates for an hour, until tomorrow or until you resume.
